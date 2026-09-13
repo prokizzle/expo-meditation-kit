@@ -156,6 +156,8 @@ final class ComposedStrategy: PlaybackStrategy {
         let generation = prepareGeneration
         seekTask?.cancel()
         transitionTask?.cancel()
+        silenceStartTime = nil
+        awaitingNextChunk = false
         stateSubject.send(.loading)
         currentChunkIndex = 0
 
@@ -190,6 +192,15 @@ final class ComposedStrategy: PlaybackStrategy {
             return
         }
 
+        if awaitingNextChunk {
+            // Paused during the gap between chunks: the engine still holds the chunk that
+            // already finished. Continue on to the next chunk rather than replaying it.
+            stateSubject.send(.playing)
+            startProgressTimer()
+            startTransition(after: 0)
+            return
+        }
+
         resetVolumeAndScheduleFadeOut()
         audioEngine.play()
         stateSubject.send(.playing)
@@ -219,6 +230,11 @@ final class ComposedStrategy: PlaybackStrategy {
     /// seek, stop, and prepare so it cannot load or resume a chunk they have moved past.
     private var transitionTask: Task<Void, Never>?
 
+    /// True from the moment a chunk finishes until the next chunk has loaded. A pause in
+    /// that window leaves the finished chunk in the engine, so play() must resume the
+    /// transition instead of replaying it.
+    private var awaitingNextChunk = false
+
     func seek(to progress: Double) {
         guard stateSubject.value.isInteractable else { return }
         guard duration > 0 else { return }
@@ -245,6 +261,9 @@ final class ComposedStrategy: PlaybackStrategy {
     private func seekToOtherChunk(chunkIndex: Int, timeInChunk: TimeInterval, clampedProgress: Double) {
         seekTask?.cancel()
         transitionTask?.cancel()
+        // The seek picks the chunk explicitly, so any half-finished gap transition is moot.
+        silenceStartTime = nil
+        awaitingNextChunk = false
         let wasPlaying = stateSubject.value == .playing
         stopProgressTimer()
 
@@ -277,6 +296,9 @@ final class ComposedStrategy: PlaybackStrategy {
         audioEngine.stop()
         currentChunkIndex = 0
         isPrepared = false
+        // A stop inside a silence gap must not leak the gap into the next session's progress.
+        silenceStartTime = nil
+        awaitingNextChunk = false
         stateSubject.send(.idle)
         progressSubject.send(0)
 
@@ -329,29 +351,40 @@ final class ComposedStrategy: PlaybackStrategy {
             // Mark silence start so progress timer can interpolate during the gap
             silenceStartTime = Date()
 
-            transitionTask?.cancel()
-            transitionTask = Task { @MainActor [weak self] in
-                guard let self = self else { return }
+            startTransition(after: silenceBetweenChunks)
+        }
+    }
 
-                if self.silenceBetweenChunks > 0 {
-                    try? await Task.sleep(for: .seconds(self.silenceBetweenChunks))
-                    guard !Task.isCancelled, self.stateSubject.value == .playing else { return }
-                }
+    /// Waits out `delay` of silence, then loads and plays `currentChunkIndex`.
+    ///
+    /// Leaves `awaitingNextChunk` set if the user pauses before the chunk has loaded, so a
+    /// later play() calls back in here with no delay instead of replaying the finished chunk.
+    private func startTransition(after delay: TimeInterval) {
+        awaitingNextChunk = true
+        transitionTask?.cancel()
+        transitionTask = Task { @MainActor [weak self] in
+            guard let self = self else { return }
 
-                self.silenceStartTime = nil
+            if delay > 0 {
+                try? await Task.sleep(for: .seconds(delay))
+                guard !Task.isCancelled, self.stateSubject.value == .playing else { return }
+            }
 
-                do {
-                    try await self.loadCurrentChunk()
-                    // A remote chunk can take a while to load; the user may have paused or
-                    // stopped meanwhile. Resuming here would override that.
-                    guard !Task.isCancelled, self.stateSubject.value == .playing else { return }
-                    self.resetVolumeAndScheduleFadeOut()
-                    self.audioEngine.play()
-                } catch {
-                    // Superseded by a seek, stop, or prepare: not a playback failure.
-                    if Task.isCancelled || error is CancellationError { return }
-                    self.stateSubject.send(.error(error.localizedDescription))
-                }
+            self.silenceStartTime = nil
+
+            do {
+                try await self.loadCurrentChunk()
+                self.awaitingNextChunk = false
+                // A remote chunk can take a while to load; the user may have paused or
+                // stopped meanwhile. Resuming here would override that, and play() now
+                // plays the chunk that just loaded.
+                guard !Task.isCancelled, self.stateSubject.value == .playing else { return }
+                self.resetVolumeAndScheduleFadeOut()
+                self.audioEngine.play()
+            } catch {
+                // Superseded by a seek, stop, or prepare: not a playback failure.
+                if Task.isCancelled || error is CancellationError { return }
+                self.stateSubject.send(.error(error.localizedDescription))
             }
         }
     }
