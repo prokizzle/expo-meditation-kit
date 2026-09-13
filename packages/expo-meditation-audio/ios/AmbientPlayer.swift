@@ -57,11 +57,16 @@ final class AmbientPlayer {
     }
 
     func stop() {
-        player?.setVolume(0, fadeDuration: 1.0)
+        // Capture the player being faded. Its cleanup must not touch a newer player
+        // that play() starts within the fade second (now that the instance is reused).
+        guard let fading = player else { return }
+        fading.setVolume(0, fadeDuration: 1.0)
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(1))
-            self?.player?.stop()
-            self?.player = nil
+            fading.stop()
+            if self?.player === fading {
+                self?.player = nil
+            }
         }
     }
 

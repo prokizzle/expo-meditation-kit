@@ -97,8 +97,11 @@ public final class MeditationAudioModule: Module {
 
         AsyncFunction("stopAmbient") {
             await MainActor.run {
+                // Keep the AmbientPlayer alive: stop() fades over 1 s and releases its
+                // own AVAudioPlayer afterwards. Dropping the reference here ran deinit
+                // at once, which cut the sound off with no fade. handleStartAmbient
+                // reuses the instance.
                 self.ambient?.stop()
-                self.ambient = nil
             }
         }
 
