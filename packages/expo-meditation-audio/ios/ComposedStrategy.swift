@@ -371,7 +371,20 @@ final class ComposedStrategy: PlaybackStrategy {
 
         guard fadeStart > 0 else { return }
 
-        fadeOutTimer = Timer.scheduledTimer(withTimeInterval: fadeStart, repeats: false) { [weak self] _ in
+        // Measure from the playhead, not the chunk start: this also runs on resume after a
+        // pause, seek, or interruption, where part of the chunk has already played.
+        let position = audioEngine.currentTime
+        let untilFade = fadeStart - position
+        guard untilFade > 0 else {
+            // Already inside the fade window: fade over whatever audio is left.
+            let remaining = chunkDur - position
+            if remaining > 0, let avEngine = audioEngine as? AVAudioEngineImpl {
+                avEngine.fadeVolume(to: 0, duration: remaining)
+            }
+            return
+        }
+
+        fadeOutTimer = Timer.scheduledTimer(withTimeInterval: untilFade, repeats: false) { [weak self] _ in
             guard let self else { return }
             if let avEngine = self.audioEngine as? AVAudioEngineImpl {
                 avEngine.fadeVolume(to: 0, duration: Self.fadeOutDuration)
