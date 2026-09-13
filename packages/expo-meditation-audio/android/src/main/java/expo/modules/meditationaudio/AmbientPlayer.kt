@@ -13,6 +13,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -33,7 +34,10 @@ class AmbientPlayer(context: Context) {
   private val main = Handler(Looper.getMainLooper())
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
   private var player: ExoPlayer? = null
-  private var fadeToken = 0
+  // Atomic: play() and release() bump it on the caller's thread (the module's
+  // background AsyncFunction thread), while stop() and the start check read and
+  // bump it on the main thread. A plain Int gave neither atomicity nor visibility.
+  private val fadeToken = AtomicInteger(0)
   private val cacheDir = File(appContext.cacheDir, "ambient").apply { mkdirs() }
 
   var volume: Float = 0.25f
@@ -44,13 +48,13 @@ class AmbientPlayer(context: Context) {
     }
 
   fun play(url: String) {
-    val token = ++fadeToken // cancel any in-flight fade/build
+    val token = fadeToken.incrementAndGet() // cancel any in-flight fade/build
     scope.launch {
       releaseInternal() // stop any current ambient immediately (main thread)
       // Download/cache off the main thread — HttpURLConnection on the main looper
       // throws NetworkOnMainThreadException.
       val local = withContext(Dispatchers.IO) { resolveLocal(url) }
-      if (local == null || token != fadeToken) return@launch
+      if (local == null || token != fadeToken.get()) return@launch
       val p = ExoPlayer.Builder(appContext)
         .setAudioAttributes(
           AudioAttributes.Builder()
@@ -75,16 +79,16 @@ class AmbientPlayer(context: Context) {
       // Bump the token BEFORE the null return. While play() is still downloading,
       // player is null; without the bump the in-flight start passes its token check
       // and begins playback after the user stopped ambient.
-      val token = ++fadeToken
+      val token = fadeToken.incrementAndGet()
       val p = player ?: return@post
       val start = p.volume
       val steps = 10
       for (i in 1..steps) {
         main.postDelayed({
-          if (token == fadeToken) p.volume = start * (1f - i / steps.toFloat())
+          if (token == fadeToken.get()) p.volume = start * (1f - i / steps.toFloat())
         }, i * 100L)
       }
-      main.postDelayed({ if (token == fadeToken) releaseInternal() }, 1_000L)
+      main.postDelayed({ if (token == fadeToken.get()) releaseInternal() }, 1_000L)
     }
   }
 
@@ -92,7 +96,7 @@ class AmbientPlayer(context: Context) {
   fun resume() = main.post { player?.play() }.let {}
 
   fun release() {
-    fadeToken++
+    fadeToken.incrementAndGet()
     main.post { releaseInternal() }
     scope.coroutineContext[Job]?.cancel()
   }
