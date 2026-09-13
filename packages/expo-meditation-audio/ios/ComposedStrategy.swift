@@ -232,7 +232,9 @@ final class ComposedStrategy: PlaybackStrategy {
                 if Task.isCancelled { return }
                 audioEngine.seek(to: timeInChunk)
                 progressSubject.send(clampedProgress)
-                if wasPlaying { play() }
+                // Re-check: a pause or stop while the chunk loaded must win over the
+                // state captured before the load (same guard as handleChunkFinished).
+                if wasPlaying && stateSubject.value == .playing { play() }
             } catch {
                 if Task.isCancelled { return }
                 stateSubject.send(.error(error.localizedDescription))
