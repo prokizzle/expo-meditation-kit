@@ -302,6 +302,9 @@ final class ComposedStrategy: PlaybackStrategy {
 
                 do {
                     try await self.loadCurrentChunk()
+                    // A remote chunk can take a while to load; the user may have paused or
+                    // stopped meanwhile. Resuming here would override that.
+                    guard self.stateSubject.value == .playing else { return }
                     self.resetVolumeAndScheduleFadeOut()
                     self.audioEngine.play()
                 } catch {
