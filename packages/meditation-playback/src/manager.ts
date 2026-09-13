@@ -18,6 +18,7 @@ import {
 } from '@feelingmindful/meditation-audio';
 import { usePlaybackStore, type NowPlayingSnapshot, type PlaybackState } from './store';
 import { playbackLog } from './log';
+import { isLoadedSessionReusable } from './utils/sessionReuse';
 
 const DEFAULT_AMBIENT_VOLUME = 0.3;
 
@@ -175,15 +176,19 @@ class PlaybackManager {
     // 'finished' check a replay of the just-finished lesson would reuse the old
     // id and recordSession's upsert would drop it as a duplicate (losing a real
     // session). A finished prior session ⇒ mint a fresh id.
-    const sameLessonActive =
-      this.currentLessonId === args.lessonId && store.playbackState !== 'finished';
+    const sameLessonActive = isLoadedSessionReusable(
+      this.currentLessonId,
+      args.lessonId,
+      store.playbackState,
+    );
     const existingId = sameLessonActive ? store.nowPlaying?.clientSessionId : undefined;
     const clientSessionId = existingId && existingId.length > 0 ? existingId : Crypto.randomUUID();
     usePlaybackStore.setState({
       nowPlaying: { ...args.snapshot, clientSessionId },
     });
 
-    if (this.currentLessonId === args.lessonId) return;
+    // Same decision as the id reuse above: a finished or failed session is prepared again.
+    if (sameLessonActive) return;
     const loadGeneration = this.loadGeneration + 1;
     this.loadGeneration = loadGeneration;
 
