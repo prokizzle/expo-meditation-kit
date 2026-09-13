@@ -19,6 +19,7 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.source.SilenceMediaSource
 import java.io.File
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -74,9 +75,11 @@ class MeditationPlaybackEngine(
   private var state: PlaybackState = PlaybackState.Idle
   private var preparePromiseResolved = true
   private var onPrepared: ((Throwable?) -> Unit)? = null
-  // The newest prepare's callback until its coroutine body starts. release() cancels the
-  // scope, and a cancelled job whose body never ran would otherwise never settle it.
-  @Volatile private var unstartedOnDone: ((Throwable?) -> Unit)? = null
+  // Callbacks of prepares whose coroutine body has not started, keyed by generation.
+  // release() cancels the scope, and a cancelled job whose body never ran would never
+  // settle its callback. All of them, not just the newest: two prepares can be queued
+  // on the main dispatcher before either body runs.
+  private val unstartedCallbacks = ConcurrentHashMap<Int, (Throwable?) -> Unit>()
   private var finishedEmitted = false
 
   companion object {
@@ -144,10 +147,10 @@ class MeditationPlaybackEngine(
     // starts never runs, so its onDone would never be called and the JS promise would
     // hang. Every superseded body now settles its own callback instead.
     val generation = prepareGeneration.incrementAndGet()
-    unstartedOnDone = onDone
+    unstartedCallbacks[generation] = onDone
     prepareJob = scope.launch {
       // This body now owns onDone; release() no longer needs to settle it.
-      if (unstartedOnDone === onDone) unstartedOnDone = null
+      unstartedCallbacks.remove(generation)
       // Superseded (by a newer prepare or by stop()) before this body even started.
       if (generation != prepareGeneration.get()) {
         onDone(IllegalStateException("prepare superseded before it started"))
@@ -275,8 +278,9 @@ class MeditationPlaybackEngine(
         onPrepared?.invoke(released)
         onPrepared = null
       }
-      unstartedOnDone?.invoke(released)
-      unstartedOnDone = null
+      unstartedCallbacks.keys.toList().forEach { key ->
+        unstartedCallbacks.remove(key)?.invoke(released)
+      }
       stopProgress()
       stopForegroundService()
       onServiceStopRequested = null
@@ -401,6 +405,13 @@ class MeditationPlaybackEngine(
     setState(PlaybackState.Finished)
     listener.onFinished(sessionStart, writeHealthKit)
     stopForegroundService()
+    // Don't leave decrypted chunk audio on disk once the session is over. PlaybackManager
+    // keeps a finished session loaded while the reflection screen shows, so waiting for
+    // stop/release/next prepare could leave plaintext audio in temp storage for a while.
+    // The media items point at those files, so clear them as well; a replay goes
+    // through a fresh prepare (isLoadedSessionReusable treats `finished` as terminal).
+    player?.clearMediaItems()
+    cleanupTempFiles(synchronous = false)
   }
 
   private fun failPrepare(t: Throwable) {
