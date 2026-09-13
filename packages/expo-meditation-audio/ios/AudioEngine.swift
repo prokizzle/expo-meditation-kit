@@ -371,9 +371,16 @@ final class AVAudioEngineImpl: NSObject, AudioEngine {
         clearRemoteCommandCenter()
         clearNowPlayingInfo()
 
-        // Stop receiving remote control events (balances beginReceivingRemoteControlEvents)
-        DispatchQueue.main.async {
+        // Stop receiving remote control events (balances beginReceivingRemoteControlEvents).
+        // Synchronous, never main.async: a chunk transition calls stop() and then load(), and
+        // load's begin call runs on the main actor straight away. A deferred end would land
+        // after that begin and switch the new chunk's lock-screen controls off.
+        if Thread.isMainThread {
             UIApplication.shared.endReceivingRemoteControlEvents()
+        } else {
+            DispatchQueue.main.sync {
+                UIApplication.shared.endReceivingRemoteControlEvents()
+            }
         }
 
         // Remove decrypted temp file immediately (content protection)
