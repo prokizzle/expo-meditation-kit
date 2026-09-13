@@ -56,6 +56,9 @@ class PlaybackManager {
   private lastProgressWriteAt = 0;
   private isPrepared = false;
   private loadGeneration = 0;
+  /** Lesson of the newest loadSession that has not settled yet. Assigned before the awaited
+   *  stop of the outgoing session, so it leads `currentLessonId` during a switch. */
+  private inFlightLessonId: string | null = null;
   private pendingSeekFraction: number | null = null;
   private pendingSeekUntil = 0;
   private finishedListeners = new Set<(lessonId: string | null) => void>();
@@ -181,6 +184,7 @@ class PlaybackManager {
       this.currentLessonId,
       args.lessonId,
       store.playbackState,
+      this.inFlightLessonId,
     );
     const existingId = sameLessonActive ? store.nowPlaying?.clientSessionId : undefined;
     const clientSessionId = existingId && existingId.length > 0 ? existingId : Crypto.randomUUID();
@@ -192,6 +196,7 @@ class PlaybackManager {
     if (sameLessonActive) return;
     const loadGeneration = this.loadGeneration + 1;
     this.loadGeneration = loadGeneration;
+    this.inFlightLessonId = args.lessonId;
 
     if (this.currentLessonId) {
       await MeditationAudio.stop().catch(() => {});
@@ -202,6 +207,9 @@ class PlaybackManager {
       // availability races with that republication and leaves the
       // toggle hidden for the rest of the session.
       await this.stopAmbientLayer();
+      // A newer loadSession started while the stop was awaited. It owns the session now;
+      // continuing would claim currentLessonId for this stale lesson.
+      if (this.loadGeneration !== loadGeneration) return;
     }
     this.currentLessonId = args.lessonId;
     this.isPrepared = false;
@@ -268,6 +276,10 @@ class PlaybackManager {
         isPlaying: false,
         ambientOn: false,
       });
+    } finally {
+      // Settled. Only the newest load clears the marker; a superseded one leaves the newer
+      // load's lesson in place.
+      if (this.loadGeneration === loadGeneration) this.inFlightLessonId = null;
     }
   }
 
