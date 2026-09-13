@@ -132,12 +132,18 @@ class MeditationPlaybackEngine(
     metadata: MetadataRecord,
     onDone: (Throwable?) -> Unit,
   ) {
-    // Supersede any in-flight prepare: cancel its coroutine and bump the
-    // generation so a straggler can't mutate shared state or delete the new
-    // session's temp files (concurrent-prepare race).
-    prepareJob?.cancel()
+    // Supersede any in-flight prepare by bumping the generation, so a straggler can't
+    // mutate shared state or delete the new session's temp files (concurrent-prepare
+    // race). Deliberately NOT prepareJob.cancel(): a job cancelled before its body
+    // starts never runs, so its onDone would never be called and the JS promise would
+    // hang. Every superseded body now settles its own callback instead.
     val generation = ++prepareGeneration
     prepareJob = scope.launch {
+      // Superseded (by a newer prepare or by stop()) before this body even started.
+      if (generation != prepareGeneration) {
+        onDone(IllegalStateException("prepare superseded before it started"))
+        return@launch
+      }
       // Settle any in-flight prepare so the previous caller's promise can't leak.
       // First, before any early return: an empty prepare below still supersedes it.
       if (!preparePromiseResolved) {
@@ -214,6 +220,15 @@ class MeditationPlaybackEngine(
 
   fun stop() {
     main.post {
+      // Invalidate any in-flight prepare and settle its promise. The player's STATE_IDLE
+      // callback is a no-op, so nothing else would ever resolve a prepare this stop cut
+      // short, and a straggler finishing its download returns at its generation check.
+      prepareGeneration++
+      if (!preparePromiseResolved) {
+        preparePromiseResolved = true
+        onPrepared?.invoke(IllegalStateException("stopped during prepare"))
+        onPrepared = null
+      }
       stopProgress()
       player?.let {
         it.stop()
