@@ -19,6 +19,7 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.source.SilenceMediaSource
 import java.io.File
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -66,11 +67,16 @@ class MeditationPlaybackEngine(
   private var tempFiles: List<File> = emptyList()
 
   private var prepareJob: Job? = null
-  private var prepareGeneration = 0
+  // Atomic: prepare() bumps it on the module's background AsyncFunction thread, while
+  // stop() and release() bump it and the prepare body compares it on the main thread.
+  private val prepareGeneration = AtomicInteger(0)
 
   private var state: PlaybackState = PlaybackState.Idle
   private var preparePromiseResolved = true
   private var onPrepared: ((Throwable?) -> Unit)? = null
+  // The newest prepare's callback until its coroutine body starts. release() cancels the
+  // scope, and a cancelled job whose body never ran would otherwise never settle it.
+  @Volatile private var unstartedOnDone: ((Throwable?) -> Unit)? = null
   private var finishedEmitted = false
 
   companion object {
@@ -137,10 +143,13 @@ class MeditationPlaybackEngine(
     // race). Deliberately NOT prepareJob.cancel(): a job cancelled before its body
     // starts never runs, so its onDone would never be called and the JS promise would
     // hang. Every superseded body now settles its own callback instead.
-    val generation = ++prepareGeneration
+    val generation = prepareGeneration.incrementAndGet()
+    unstartedOnDone = onDone
     prepareJob = scope.launch {
+      // This body now owns onDone; release() no longer needs to settle it.
+      if (unstartedOnDone === onDone) unstartedOnDone = null
       // Superseded (by a newer prepare or by stop()) before this body even started.
-      if (generation != prepareGeneration) {
+      if (generation != prepareGeneration.get()) {
         onDone(IllegalStateException("prepare superseded before it started"))
         return@launch
       }
@@ -178,14 +187,14 @@ class MeditationPlaybackEngine(
         val silenceMs = WireFormat.computeSilenceMs(durations, targetDurationMs)
         val tl = ComposedTimeline(durations, silenceMs)
         val files = withContext(Dispatchers.IO) { chunks.map { resolveChunkFile(it.url, newTemps) } }
-        if (generation != prepareGeneration) return@launch // superseded during download
+        if (generation != prepareGeneration.get()) return@launch // superseded during download
 
         // Now that the new set is decrypted, drop the previous session's temps.
         val previousTemps = tempFiles
         tempFiles = newTemps
         adopted = true // newTemps is now tracked; a future prepare/stop will clean it
         withContext(Dispatchers.IO) { previousTemps.forEach { runCatching { it.delete() } } }
-        if (generation != prepareGeneration) return@launch
+        if (generation != prepareGeneration.get()) return@launch
 
         timeline = tl
         val p = ensurePlayer()
@@ -195,7 +204,7 @@ class MeditationPlaybackEngine(
         // STATE_READY (or an error) settles onPrepared via the player listener.
       } catch (t: Throwable) {
         if (t is CancellationException) throw t // let a superseded prepare cancel cleanly
-        if (generation == prepareGeneration) failPrepare(t)
+        if (generation == prepareGeneration.get()) failPrepare(t)
       } finally {
         // Superseded/cancelled before its temps became the active set → delete
         // them here so partially-decrypted files don't leak to disk.
@@ -223,7 +232,7 @@ class MeditationPlaybackEngine(
       // Invalidate any in-flight prepare and settle its promise. The player's STATE_IDLE
       // callback is a no-op, so nothing else would ever resolve a prepare this stop cut
       // short, and a straggler finishing its download returns at its generation check.
-      prepareGeneration++
+      prepareGeneration.incrementAndGet()
       if (!preparePromiseResolved) {
         preparePromiseResolved = true
         onPrepared?.invoke(IllegalStateException("stopped during prepare"))
@@ -256,6 +265,18 @@ class MeditationPlaybackEngine(
 
   fun release() {
     main.post {
+      // Settle whatever prepare is outstanding before teardown. The listener that would
+      // have resolved it is removed below and the scope is cancelled, so otherwise the
+      // JS prepare() promise, and loadSession awaiting it, would hang for good.
+      prepareGeneration.incrementAndGet()
+      val released = IllegalStateException("playback engine released")
+      if (!preparePromiseResolved) {
+        preparePromiseResolved = true
+        onPrepared?.invoke(released)
+        onPrepared = null
+      }
+      unstartedOnDone?.invoke(released)
+      unstartedOnDone = null
       stopProgress()
       stopForegroundService()
       onServiceStopRequested = null
