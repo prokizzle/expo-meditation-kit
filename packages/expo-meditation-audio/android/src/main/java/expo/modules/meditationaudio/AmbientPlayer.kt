@@ -72,8 +72,11 @@ class AmbientPlayer(context: Context) {
   /** 1.0 s linear fade then release, matching iOS. */
   fun stop() {
     main.post {
-      val p = player ?: return@post
+      // Bump the token BEFORE the null return. While play() is still downloading,
+      // player is null; without the bump the in-flight start passes its token check
+      // and begins playback after the user stopped ambient.
       val token = ++fadeToken
+      val p = player ?: return@post
       val start = p.volume
       val steps = 10
       for (i in 1..steps) {
