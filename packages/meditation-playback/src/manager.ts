@@ -157,7 +157,12 @@ class PlaybackManager {
     // default `lastProgress: 0` instead of the persisted resume value
     // and the SDK silently starts from chunk 1 — the user never
     // resumes mid-session.
+    // Snapshot the generation BEFORE the hydration await. stop() (and any newer load) bumps
+    // it, so a load still waiting here when the user ends the session gives up instead of
+    // claiming the lesson and preparing audio afterwards.
+    const entryGeneration = this.loadGeneration;
     await this.ensureStoreHydrated();
+    if (this.loadGeneration !== entryGeneration) return;
 
     // Capture the resume position from the per-lesson map. Lesson A's
     // progress survives even when the user switches to B and back —
@@ -296,6 +301,10 @@ class PlaybackManager {
   }
 
   async stop(): Promise<void> {
+    // Invalidate every pending loadSession, including one still awaiting hydration: they all
+    // compare against loadGeneration before claiming the lesson or finishing prepare.
+    this.loadGeneration += 1;
+    this.inFlightLessonId = null;
     this.stopInFlight = true;
     this.ambientStopRequested = true;
     const stoppedLessonId = this.currentLessonId;
