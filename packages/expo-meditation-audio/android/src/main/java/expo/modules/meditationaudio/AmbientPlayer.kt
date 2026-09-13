@@ -7,6 +7,7 @@ import android.os.Looper
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import java.io.File
@@ -35,6 +36,8 @@ class AmbientPlayer(context: Context) {
   private val main = Handler(Looper.getMainLooper())
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
   private var player: ExoPlayer? = null
+  // Settles the current play() once its player reports READY or an error. Main thread only.
+  private var pendingStart: ((Throwable?) -> Unit)? = null
   // Atomic: play() and release() bump it on the caller's thread (the module's
   // background AsyncFunction thread), while stop() and the start check read and
   // bump it on the main thread. A plain Int gave neither atomicity nor visibility.
@@ -83,13 +86,32 @@ class AmbientPlayer(context: Context) {
       p.repeatMode = Player.REPEAT_MODE_ONE
       p.volume = volume
       p.setMediaItem(MediaItem.fromUri(Uri.fromFile(local)))
+      // prepare() is asynchronous: a corrupt or undecodable file fails AFTER this body returns.
+      // Settle on the player's own outcome, READY or error, not on having called prepare().
+      p.addListener(object : Player.Listener {
+        override fun onPlaybackStateChanged(playbackState: Int) {
+          if (playbackState == Player.STATE_READY) {
+            if (pendingStart === settle) pendingStart = null
+            settle(null)
+          }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+          if (pendingStart === settle) pendingStart = null
+          settle(error)
+          if (player === p) releaseInternal()
+          // A cached file that will not decode is corrupt; drop it so the next start re-downloads.
+          if (local.parentFile == cacheDir) local.delete()
+        }
+      })
+      pendingStart = settle
       p.prepare()
       p.playWhenReady = true
       player = p
-      settle(null)
     }.invokeOnCompletion { cause ->
-      // Cancelled by release() before or during the body: still settle, never hang JS.
-      settle(cause ?: IllegalStateException("ambient start did not complete"))
+      // Cancelled by release() before or during the body: still settle, never hang JS. A normal
+      // completion leaves settling to the player listener above.
+      if (cause != null) settle(cause)
     }
   }
 
@@ -122,6 +144,10 @@ class AmbientPlayer(context: Context) {
   }
 
   private fun releaseInternal() {
+    // A start still waiting for READY will never get it once its player is released (stop(),
+    // a newer play(), or release()); reject it instead of leaving startAmbient pending.
+    pendingStart?.invoke(IllegalStateException("ambient stopped before playback started"))
+    pendingStart = null
     player?.let {
       it.stop()
       it.release()
