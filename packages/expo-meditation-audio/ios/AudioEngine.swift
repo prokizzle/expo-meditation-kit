@@ -364,6 +364,14 @@ final class AVAudioEngineImpl: NSObject, AudioEngine {
     }
 
     func stop() {
+        teardown(releasingSession: true)
+    }
+
+    func stopForTransition() {
+        teardown(releasingSession: false)
+    }
+
+    private func teardown(releasingSession: Bool) {
         player?.stop()
         player = nil
 
@@ -372,7 +380,7 @@ final class AVAudioEngineImpl: NSObject, AudioEngine {
         clearNowPlayingInfo()
 
         // Stop receiving remote control events (balances beginReceivingRemoteControlEvents).
-        // Synchronous, never main.async: a chunk transition calls stop() and then load(), and
+        // Synchronous, never main.async: a chunk transition tears this engine down and then calls load(), and
         // load's begin call runs on the main actor straight away. A deferred end would land
         // after that begin and switch the new chunk's lock-screen controls off.
         if Thread.isMainThread {
@@ -386,7 +394,10 @@ final class AVAudioEngineImpl: NSObject, AudioEngine {
         // Remove decrypted temp file immediately (content protection)
         cleanupTempFile()
 
-        // Deactivate audio session
+        // Deactivate the audio session only when playback is really over. Between chunks the
+        // next engine's load() reactivates it at once, and notifying others in that gap lets
+        // another app's audio resume mid-meditation.
+        guard releasingSession else { return }
         do {
             try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         } catch {

@@ -268,8 +268,9 @@ final class ComposedStrategy: PlaybackStrategy {
 
         let chunk = chunks[currentChunkIndex]
 
-        // Create a fresh audio engine for the new chunk
-        audioEngine.stop()
+        // Create a fresh audio engine for the new chunk. Keep the audio session: a full
+        // stop() deactivates it and lets other apps resume between chunks.
+        audioEngine.stopForTransition()
         audioEngine = audioEngineFactory()
         setupEngineCallbacks()
 

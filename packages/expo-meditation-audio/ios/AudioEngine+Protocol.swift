@@ -50,6 +50,20 @@ protocol AudioEngine: AnyObject {
 
     /// Stops playback and releases resources.
     func stop()
+
+    /// Stops this engine because another engine is about to replace it mid-session.
+    ///
+    /// Releases the player like `stop()` but keeps the audio session active. Deactivating
+    /// with `.notifyOthersOnDeactivation` between chunks would tell other apps they may
+    /// resume, only for the next chunk's `load()` to take the session back.
+    func stopForTransition()
+}
+
+extension AudioEngine {
+    /// Engines without session ownership (mocks, simple backends) have nothing to keep.
+    func stopForTransition() {
+        stop()
+    }
 }
 
 // MARK: - AudioEngineError
