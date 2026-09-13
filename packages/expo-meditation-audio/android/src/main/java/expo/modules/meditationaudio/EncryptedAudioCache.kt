@@ -60,7 +60,9 @@ class EncryptedAudioCache(context: Context) {
     val tmp = File(cacheDir, "$key.enc.tmp")
     tmp.writeBytes(sealed)
     if (!tmp.renameTo(encrypted) && !encrypted.exists()) {
-      throw CacheException("Failed to persist cache entry for $remoteUrl")
+      // Name the entry by its hash key, never the URL: a signed URL carries its access
+      // token, and this message reaches the JS error path and Sentry.
+      throw CacheException("Failed to persist cache entry $key")
     }
     return encrypted
   }
@@ -79,7 +81,7 @@ class EncryptedAudioCache(context: Context) {
     }
     try {
       val code = conn.responseCode
-      if (code !in 200..299) throw CacheException("Download failed: HTTP $code for $remoteUrl")
+      if (code !in 200..299) throw CacheException("Download failed: HTTP $code")
       return conn.inputStream.use { it.readBytes() }
     } finally {
       conn.disconnect()
