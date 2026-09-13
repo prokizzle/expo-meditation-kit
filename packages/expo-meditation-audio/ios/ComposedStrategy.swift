@@ -342,7 +342,15 @@ final class ComposedStrategy: PlaybackStrategy {
 
         if currentChunkIndex >= chunks.count {
             stopProgressTimer()
+            fadeOutTimer?.invalidate()
+            fadeOutTimer = nil
             silenceStartTime = nil
+            awaitingNextChunk = false
+            // Tear down the final chunk's engine now. Its decrypted temp file is removed only by
+            // stop()/deinit, and the playback manager keeps a finished session loaded while the
+            // reflection screen shows, so the plaintext chunk would otherwise linger on disk.
+            // A replay goes through a fresh prepare, since `finished` is terminal for reuse.
+            audioEngine.stop()
             progressSubject.send(1.0)
             stateSubject.send(.finished)
 
