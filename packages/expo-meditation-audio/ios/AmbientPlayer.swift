@@ -7,6 +7,7 @@
 //
 
 import AVFoundation
+import CryptoKit
 import os
 
 @MainActor
@@ -89,12 +90,11 @@ final class AmbientPlayer {
             return url
         }
 
-        let cacheDir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("ambient", isDirectory: true)
-        try FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
-
-        let filename = url.lastPathComponent.isEmpty ? "ambient.mp3" : url.lastPathComponent
-        let cached = cacheDir.appendingPathComponent(filename)
+        let cached = Self.cacheURL(for: url)
+        let filename = cached.lastPathComponent
+        try FileManager.default.createDirectory(
+            at: cached.deletingLastPathComponent(), withIntermediateDirectories: true
+        )
 
         if FileManager.default.fileExists(atPath: cached.path) {
             return cached
@@ -124,11 +124,23 @@ final class AmbientPlayer {
         }
     }
 
-    private func invalidateCache(for url: URL) {
+    /// Cache location for a remote ambient asset, keyed by a SHA-256 of the FULL URL.
+    ///
+    /// Keying by basename made distinct assets such as `/rain.mp3` and `/river/rain.mp3`
+    /// share one file, so the second meditation played whichever was cached first. This
+    /// matches the Android AmbientPlayer, which also hashes the whole URL.
+    private static func cacheURL(for url: URL) -> URL {
         let cacheDir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("ambient", isDirectory: true)
-        let filename = url.lastPathComponent.isEmpty ? "ambient.mp3" : url.lastPathComponent
-        let cached = cacheDir.appendingPathComponent(filename)
+        let digest = SHA256.hash(data: Data(url.absoluteString.utf8))
+        let key = digest.map { String(format: "%02x", $0) }.joined()
+        let ext = url.pathExtension.isEmpty ? "mp3" : url.pathExtension
+        return cacheDir.appendingPathComponent(key).appendingPathExtension(ext)
+    }
+
+    private func invalidateCache(for url: URL) {
+        let cached = Self.cacheURL(for: url)
+        let filename = cached.lastPathComponent
         try? FileManager.default.removeItem(at: cached)
         Self.logger.debug("Invalidated ambient cache: \(filename)")
     }
