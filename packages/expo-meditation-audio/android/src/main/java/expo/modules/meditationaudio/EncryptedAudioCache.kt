@@ -57,14 +57,21 @@ class EncryptedAudioCache(context: Context) {
     if (encrypted.exists()) return encrypted
     val plaintext = download(remoteUrl)
     val sealed = encrypt(plaintext)
-    val tmp = File(cacheDir, "$key.enc.tmp")
-    tmp.writeBytes(sealed)
-    if (!tmp.renameTo(encrypted) && !encrypted.exists()) {
+    // A unique temp file per attempt: two concurrent prepares of the same chunk must not
+    // write into one shared "$key.enc.tmp" and corrupt each other's bytes.
+    val tmp = File.createTempFile("$key.", ".enc.tmp", cacheDir)
+    try {
+      tmp.writeBytes(sealed)
+      if (tmp.renameTo(encrypted)) return encrypted
+      // Lost the rename to a concurrent download that already persisted this entry.
+      if (encrypted.exists()) return encrypted
       // Name the entry by its hash key, never the URL: a signed URL carries its access
       // token, and this message reaches the JS error path and Sentry.
       throw CacheException("Failed to persist cache entry $key")
+    } finally {
+      // Gone already if the rename succeeded; otherwise this attempt's temp is orphaned.
+      tmp.delete()
     }
-    return encrypted
   }
 
   private fun cacheKey(url: String): String =
