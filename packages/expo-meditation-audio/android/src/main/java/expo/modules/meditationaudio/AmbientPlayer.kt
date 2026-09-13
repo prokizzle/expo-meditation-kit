@@ -112,18 +112,31 @@ class AmbientPlayer(context: Context) {
   private fun resolveLocal(url: String): File? {
     if (url.startsWith("file://")) return File(Uri.parse(url).path ?: return null)
     if (url.startsWith("/")) return File(url)
-    val name = cacheKey(url)
+    // Keep the source extension, as iOS does, so ExoPlayer picks the extractor from the
+    // name instead of relying on content sniffing (less reliable for m4a and friends).
+    val name = "${cacheKey(url)}.${extensionOf(url)}"
     val cached = File(cacheDir, name)
     if (cached.exists()) return cached
+    val tmp = File(cacheDir, "$name.tmp")
     return try {
       val bytes = download(url)
-      val tmp = File(cacheDir, "$name.tmp")
       tmp.writeBytes(bytes)
-      if (tmp.renameTo(cached) || cached.exists()) cached else null
+      when {
+        tmp.renameTo(cached) -> cached
+        cached.exists() -> cached.also { tmp.delete() } // a concurrent download won the rename
+        else -> null.also { tmp.delete() }
+      }
     } catch (e: Exception) {
-      cached.delete()
+      // The partial download lives in tmp; cached was never written by this attempt.
+      tmp.delete()
       null
     }
+  }
+
+  /** The URL path's extension, lowercase and alphanumeric, or "mp3" when absent or odd. */
+  private fun extensionOf(url: String): String {
+    val ext = Uri.parse(url).lastPathSegment?.substringAfterLast('.', "")?.lowercase().orEmpty()
+    return if (ext.length in 1..5 && ext.all { it.isLetterOrDigit() }) ext else "mp3"
   }
 
   private fun cacheKey(url: String): String =
