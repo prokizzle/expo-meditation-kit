@@ -128,6 +128,10 @@ final class ComposedStrategy: PlaybackStrategy {
                 Task { @MainActor [weak self] in
                     guard let self else { return }
                     if shouldResume {
+                        // AudioEngine resumes the player itself, bypassing play(). An
+                        // interruption during the end-of-chunk fade would otherwise
+                        // resume at the faded volume; reset it as play() does.
+                        self.resetVolumeAndScheduleFadeOut()
                         self.stateSubject.send(.playing)
                         self.startProgressTimer()
                     }
