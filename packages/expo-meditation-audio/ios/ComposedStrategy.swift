@@ -30,6 +30,10 @@ final class ComposedStrategy: PlaybackStrategy {
     var chunkDurations: [TimeInterval] = []
     private var isPrepared = false
 
+    /// Bumped by every prepare() and stop(). An awaited prepare that finds it changed was
+    /// stopped or superseded while its first chunk loaded, and must not publish `.ready`.
+    private var prepareGeneration = 0
+
     /// Tracks when a silence gap started so progress can advance during silence.
     private var silenceStartTime: Date?
 
@@ -148,12 +152,20 @@ final class ComposedStrategy: PlaybackStrategy {
             throw ComposedStrategyError.noChunks
         }
 
+        prepareGeneration += 1
+        let generation = prepareGeneration
         stateSubject.send(.loading)
         currentChunkIndex = 0
 
         // Load the first chunk
         do {
             try await loadCurrentChunk()
+            // stop() during the load bumped the generation. Release the engine that load just
+            // configured and leave the stopped session idle instead of resurrecting it.
+            guard generation == prepareGeneration else {
+                audioEngine.stop()
+                throw CancellationError()
+            }
             isPrepared = true
             stateSubject.send(.ready)
             progressSubject.send(0)
@@ -161,8 +173,10 @@ final class ComposedStrategy: PlaybackStrategy {
             let summary = "\(chunks.count) chunks, total duration: \(duration)s"
             Self.logger.debug("Prepared \(summary, privacy: .public)")
         } catch {
-            let errorMessage = error.localizedDescription
-            stateSubject.send(.error(errorMessage))
+            // A superseded prepare stays quiet: stop() already published `.idle`.
+            if generation == prepareGeneration {
+                stateSubject.send(.error(error.localizedDescription))
+            }
             throw error
         }
     }
@@ -247,6 +261,8 @@ final class ComposedStrategy: PlaybackStrategy {
     }
 
     func stop() {
+        prepareGeneration += 1 // invalidate any prepare still awaiting its first chunk
+        seekTask?.cancel()
         stopProgressTimer()
         fadeOutTimer?.invalidate()
         fadeOutTimer = nil
