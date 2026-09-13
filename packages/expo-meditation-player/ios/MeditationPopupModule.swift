@@ -7,6 +7,15 @@ public final class MeditationPopupModule: Module {
         Name("MeditationPopup")
         Events("state")
 
+        // Bridge teardown can destroy the module while a mount is still animating. Settle it
+        // so its JS promise doesn't hang on a completion that may never arrive.
+        OnDestroy {
+            self.runOnMain {
+                self.pendingMount?.resume()
+                self.pendingMount = nil
+            }
+        }
+
         AsyncFunction("mount") { (barComponent: String, popupComponent: String) in
             try await self.handleMount(barComponent: barComponent, popupComponent: popupComponent)
         }
@@ -34,10 +43,24 @@ public final class MeditationPopupModule: Module {
         }
     }
 
-    /// The continuation of the mount whose presentation is still animating, if any.
-    @MainActor private var pendingMount: CheckedContinuation<Void, Never>?
-    /// Bumped per mount so a stale completion cannot resume a newer mount's continuation.
-    @MainActor private var mountToken = 0
+    /// Resumes a mount's continuation at most once, from whichever settles it first: the
+    /// presentation's completion, a newer mount, or module teardown.
+    @MainActor
+    private final class MountWaiter {
+        private var continuation: CheckedContinuation<Void, Never>?
+
+        init(_ continuation: CheckedContinuation<Void, Never>) {
+            self.continuation = continuation
+        }
+
+        func resume() {
+            continuation?.resume()
+            continuation = nil
+        }
+    }
+
+    /// The mount whose presentation is still animating, if any.
+    @MainActor private var pendingMount: MountWaiter?
 
     @MainActor
     private func handleMount(barComponent: String, popupComponent: String) async throws {
@@ -46,20 +69,20 @@ public final class MeditationPopupModule: Module {
         // LNPopupController does not promise to call the completion of a presentation that a
         // second presentPopupBar interrupts. Settle any earlier mount now rather than leaving
         // its JS promise pending forever.
-        mountToken += 1
-        let token = mountToken
         pendingMount?.resume()
         pendingMount = nil
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            pendingMount = continuation
+            let waiter = MountWaiter(continuation)
+            pendingMount = waiter
+            // The completion holds the waiter strongly and self weakly: even if the module is
+            // deallocated mid-animation, the continuation is still resumed.
             PopupHost.present(barContent: bar, popupContent: popup) { [weak self] in
                 MainActor.assumeIsolated {
-                    guard let self else { return }
-                    self.sendEvent("state", ["state": "closed"])
-                    // A newer mount already resumed this one; don't resume twice.
-                    guard self.mountToken == token, let pending = self.pendingMount else { return }
-                    self.pendingMount = nil
-                    pending.resume()
+                    if let self {
+                        self.sendEvent("state", ["state": "closed"])
+                        if self.pendingMount === waiter { self.pendingMount = nil }
+                    }
+                    waiter.resume()
                 }
             }
         }
