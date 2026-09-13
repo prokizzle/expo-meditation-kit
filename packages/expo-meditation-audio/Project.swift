@@ -8,7 +8,7 @@ let project = Project(
             destinations: .iOS,
             product: .framework,
             bundleId: "com.feelingmindful.meditationaudio.kit",
-            deploymentTargets: .iOS("16.0"),
+            deploymentTargets: .iOS("17.0"),
             infoPlist: .default,
             sources: [
                 "ios/AmbientPlayer.swift",
@@ -41,7 +41,7 @@ let project = Project(
             destinations: .iOS,
             product: .unitTests,
             bundleId: "com.feelingmindful.meditationaudio.kit.tests",
-            deploymentTargets: .iOS("16.0"),
+            deploymentTargets: .iOS("17.0"),
             infoPlist: .default,
             sources: ["Tests/**"],
             dependencies: [
