@@ -138,6 +138,12 @@ class MeditationPlaybackEngine(
     prepareJob?.cancel()
     val generation = ++prepareGeneration
     prepareJob = scope.launch {
+      // Settle any in-flight prepare so the previous caller's promise can't leak.
+      // First, before any early return: an empty prepare below still supersedes it.
+      if (!preparePromiseResolved) {
+        onPrepared?.invoke(IllegalStateException("superseded by a new prepare"))
+        onPrepared = null
+      }
       // Reject an empty session, matching iOS ComposedStrategy `noChunks`. This
       // runs inside scope.launch (main thread) so setState()/sendEvent() are not
       // called from the background AsyncFunction thread.
@@ -145,11 +151,6 @@ class MeditationPlaybackEngine(
         setState(PlaybackState.Error("no chunks"))
         onDone(IllegalArgumentException("no chunks provided"))
         return@launch
-      }
-      // Settle any in-flight prepare so the previous caller's promise can't leak.
-      if (!preparePromiseResolved) {
-        onPrepared?.invoke(IllegalStateException("superseded by a new prepare"))
-        onPrepared = null
       }
       // Stop any current playback immediately — don't let the previous session keep
       // playing while the new one loads (iOS swaps the engine on prepare).
