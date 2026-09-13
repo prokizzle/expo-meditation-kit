@@ -97,9 +97,15 @@ final class AmbientPlayer {
 
         let (tempURL, _) = try await urlSession.download(from: url)
 
-        // Use replaceItemAt to handle race conditions safely
+        // replaceItemAt replaces an existing item; it is not a move into an empty
+        // destination. First use has no cached file, so move there, and keep
+        // replaceItemAt for the case where a concurrent download already wrote one.
         do {
-            _ = try FileManager.default.replaceItemAt(cached, withItemAt: tempURL)
+            if FileManager.default.fileExists(atPath: cached.path) {
+                _ = try FileManager.default.replaceItemAt(cached, withItemAt: tempURL)
+            } else {
+                try FileManager.default.moveItem(at: tempURL, to: cached)
+            }
             Self.logger.debug("Cached ambient: \(filename)")
             return cached
         } catch {
