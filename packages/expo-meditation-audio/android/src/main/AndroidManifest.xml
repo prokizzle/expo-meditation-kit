@@ -25,10 +25,16 @@
 
   <application>
     <!-- Media3 foreground MediaSession host for background playback +
-         lock-screen / Bluetooth transport controls. -->
+         lock-screen / Bluetooth transport controls. Exported, per Media3's
+         MediaSessionService contract: external controllers (system media
+         controls, Bluetooth, Android Auto) bind through this intent filter
+         and cannot reach a non-exported service. PlaybackService uses Media3's
+         default MediaSession.Callback, which grants a connecting controller
+         only the standard playback commands. Override onConnect there if that
+         ever needs narrowing. -->
     <service
       android:name="expo.modules.meditationaudio.PlaybackService"
-      android:exported="false"
+      android:exported="true"
       android:foregroundServiceType="mediaPlayback">
       <intent-filter>
         <action android:name="androidx.media3.session.MediaSessionService" />
