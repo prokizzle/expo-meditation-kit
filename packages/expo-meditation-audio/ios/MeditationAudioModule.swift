@@ -126,7 +126,7 @@ public final class MeditationAudioModule: Module {
         try AVAudioSession.sharedInstance().setActive(true)
         if ambient == nil { ambient = AmbientPlayer() }
         ambient?.volume = Float(volume)
-        await ambient?.play(url: url)
+        try await ambient?.play(url: url)
     }
 
     @MainActor

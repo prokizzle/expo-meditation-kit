@@ -83,11 +83,21 @@ class MeditationAudioModule : Module(), EngineListener {
     Function("seek") { progress: Double -> engine?.seek(progress) }
 
     AsyncFunction("startAmbient") { url: String, volume: Double, promise: Promise ->
-      ambient?.apply {
-        this.volume = volume.toFloat()
-        play(url)
+      val player = ambient
+      if (player == null) {
+        promise.reject("ERR_AMBIENT_UNAVAILABLE", "ambient player is not initialised", null)
+        return@AsyncFunction
       }
-      promise.resolve(null)
+      player.volume = volume.toFloat()
+      // Resolve only once playback has actually started; a failed download or a superseded
+      // start rejects, so PlaybackManager leaves ambientOn false instead of showing it on.
+      player.play(url) { error ->
+        if (error == null) {
+          promise.resolve(null)
+        } else {
+          promise.reject("ERR_AMBIENT_START", error.message ?: "ambient failed to start", error)
+        }
+      }
     }
 
     AsyncFunction("stopAmbient") { promise: Promise ->

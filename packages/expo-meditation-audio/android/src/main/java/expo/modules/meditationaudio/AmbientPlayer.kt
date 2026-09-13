@@ -13,6 +13,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -47,14 +48,29 @@ class AmbientPlayer(context: Context) {
       main.post { player?.volume = v }
     }
 
-  fun play(url: String) {
+  /**
+   * Starts looping `url`. [onResult] is called exactly once: with null once playback has
+   * been started, or with an error if the download failed, a newer play()/stop() superseded
+   * this start, or release() cancelled it before it ran. The module resolves or rejects the
+   * JS startAmbient promise from it, so the UI never shows ambient on while it is silent.
+   */
+  fun play(url: String, onResult: (Throwable?) -> Unit = {}) {
     val token = fadeToken.incrementAndGet() // cancel any in-flight fade/build
+    val settled = AtomicBoolean(false)
+    val settle = { error: Throwable? -> if (settled.compareAndSet(false, true)) onResult(error) }
     scope.launch {
       releaseInternal() // stop any current ambient immediately (main thread)
       // Download/cache off the main thread — HttpURLConnection on the main looper
       // throws NetworkOnMainThreadException.
       val local = withContext(Dispatchers.IO) { resolveLocal(url) }
-      if (local == null || token != fadeToken.get()) return@launch
+      if (local == null) {
+        settle(CacheException("ambient audio could not be downloaded"))
+        return@launch
+      }
+      if (token != fadeToken.get()) {
+        settle(IllegalStateException("ambient start superseded"))
+        return@launch
+      }
       val p = ExoPlayer.Builder(appContext)
         .setAudioAttributes(
           AudioAttributes.Builder()
@@ -70,6 +86,10 @@ class AmbientPlayer(context: Context) {
       p.prepare()
       p.playWhenReady = true
       player = p
+      settle(null)
+    }.invokeOnCompletion { cause ->
+      // Cancelled by release() before or during the body: still settle, never hang JS.
+      settle(cause ?: IllegalStateException("ambient start did not complete"))
     }
   }
 

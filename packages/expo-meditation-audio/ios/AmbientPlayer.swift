@@ -34,7 +34,10 @@ final class AmbientPlayer {
 
     /// Starts looping an ambient sound from a remote URL.
     /// Downloads and caches the file on first play.
-    func play(url: URL) async {
+    ///
+    /// Throws when the download or player fails, so the module rejects `startAmbient` and the
+    /// JS layer does not report ambient as on while nothing is playing.
+    func play(url: URL) async throws {
         do {
             let localURL = try await cachedFile(for: url)
             // Stop any previous player before swapping in a new one — without this,
@@ -54,6 +57,7 @@ final class AmbientPlayer {
             Self.logger.error("Failed to start ambient: \(playerError.localizedDescription)")
             // Invalidate cache in case file is corrupt
             invalidateCache(for: url)
+            throw playerError
         }
     }
 
