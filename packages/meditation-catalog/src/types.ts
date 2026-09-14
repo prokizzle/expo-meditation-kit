@@ -5,7 +5,9 @@
 //   chunks       - per-meditation audio segments (or standalone rescues)
 //   courses      - ordered groupings of meditations
 
-import firestore, { type FirebaseFirestoreTypes } from '@react-native-firebase/firestore';
+import { collection, getFirestore, doc, getDoc, getDocs, query, where, orderBy,
+  type CollectionReference, type Timestamp } from '@react-native-firebase/firestore';
+import { documentExists } from './documentExists';
 
 export type ChunkFunction = 'intro' | 'body' | 'rescue' | 'closing';
 
@@ -58,44 +60,37 @@ export interface Course {
   // Server-set publish time. Library sorts oldest-first so users see
   // foundational content before later releases. Optional because the
   // type is a Firestore Timestamp and legacy docs may lack the field.
-  publishedAt?: FirebaseFirestoreTypes.Timestamp;
+  publishedAt?: Timestamp;
 }
 
 // ── collection refs ────────────────────────────────────────────────────
 
-export function meditationsCollection(): FirebaseFirestoreTypes.CollectionReference<Meditation> {
-  return firestore().collection('meditations') as FirebaseFirestoreTypes.CollectionReference<Meditation>;
+export function meditationsCollection(): CollectionReference<Meditation> {
+  return collection(getFirestore(), 'meditations') as CollectionReference<Meditation>;
 }
 
-export function chunksCollection(): FirebaseFirestoreTypes.CollectionReference<Chunk> {
-  return firestore().collection('chunks') as FirebaseFirestoreTypes.CollectionReference<Chunk>;
+export function chunksCollection(): CollectionReference<Chunk> {
+  return collection(getFirestore(), 'chunks') as CollectionReference<Chunk>;
 }
 
-export function coursesCollection(): FirebaseFirestoreTypes.CollectionReference<Course> {
-  return firestore().collection('courses') as FirebaseFirestoreTypes.CollectionReference<Course>;
-}
-
-function documentExists(snapshot: FirebaseFirestoreTypes.DocumentSnapshot): boolean {
-  const exists = (snapshot as unknown as { exists: boolean | (() => boolean) }).exists;
-  return typeof exists === 'function' ? exists.call(snapshot) : exists;
+export function coursesCollection(): CollectionReference<Course> {
+  return collection(getFirestore(), 'courses') as CollectionReference<Course>;
 }
 
 // ── one-shot reads ─────────────────────────────────────────────────────
 
 export async function getCourse(courseId: string): Promise<Course | null> {
-  const snap = await coursesCollection().doc(courseId).get();
+  const snap = await getDoc(doc(coursesCollection(), courseId));
   return documentExists(snap) ? ({ ...(snap.data() as Course), id: snap.id }) : null;
 }
 
 export async function getMeditation(meditationId: string): Promise<Meditation | null> {
-  const snap = await meditationsCollection().doc(meditationId).get();
+  const snap = await getDoc(doc(meditationsCollection(), meditationId));
   return documentExists(snap) ? ({ ...(snap.data() as Meditation), id: snap.id }) : null;
 }
 
 export async function getChunksForMeditation(meditationId: string): Promise<readonly Chunk[]> {
-  const snap = await chunksCollection()
-    .where('meditationId', '==', meditationId)
-    .orderBy('order', 'asc')
-    .get();
+  const snap = await getDocs(query(chunksCollection(),
+    where('meditationId', '==', meditationId), orderBy('order', 'asc')));
   return snap.docs.map((doc) => ({ ...(doc.data() as Chunk), id: doc.id }));
 }
