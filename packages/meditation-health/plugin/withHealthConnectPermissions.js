@@ -15,7 +15,8 @@
  *
  * Both open MainActivity; a dedicated privacy-rationale screen is not built yet.
  */
-const { AndroidConfig, withAndroidManifest } = require('@expo/config-plugins');
+// Resolve from the invoking app so shared plugins work with independent installs.
+const { AndroidConfig, withAndroidManifest } = require(require.resolve('@expo/config-plugins', { paths: [process.cwd(), __dirname] }));
 
 const RATIONALE_ACTION = 'androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE';
 const USAGE_ACTION = 'android.intent.action.VIEW_PERMISSION_USAGE';

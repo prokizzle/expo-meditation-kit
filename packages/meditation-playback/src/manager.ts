@@ -49,6 +49,7 @@ class PlaybackManager {
   private listenersAttached = false;
   private ambientUrl: string | null = null;
   private ambientOn = false;
+  private ambientVolume = DEFAULT_AMBIENT_VOLUME;
   private ambientToggleInFlight = false;
   private ambientGeneration = 0;
   private stopInFlight = false;
@@ -383,7 +384,7 @@ class PlaybackManager {
     });
   }
 
-  async ambientToggle(volume: number = DEFAULT_AMBIENT_VOLUME): Promise<void> {
+  async ambientToggle(volume: number = this.ambientVolume): Promise<void> {
     const ambientUrl = this.ambientUrl;
     if (!ambientUrl) return;
     if (this.stopInFlight) return;
@@ -398,7 +399,8 @@ class PlaybackManager {
         this.ambientOn = false;
       } else {
         try {
-          await MeditationAudio.startAmbient(ambientUrl, volume);
+          this.ambientVolume = clamp01(volume);
+          await MeditationAudio.startAmbient(ambientUrl, this.ambientVolume);
           if (
             this.stopInFlight ||
             this.ambientStopRequested ||
@@ -420,8 +422,13 @@ class PlaybackManager {
     }
   }
 
+  getAmbientVolume(): number {
+    return this.ambientVolume;
+  }
+
   setAmbientVolume(volume: number): void {
-    MeditationAudio.setAmbientVolume(clamp01(volume));
+    this.ambientVolume = clamp01(volume);
+    MeditationAudio.setAmbientVolume(this.ambientVolume);
   }
 
   private async stopAmbientLayer(options: { clearAvailability?: boolean } = {}): Promise<void> {
