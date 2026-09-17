@@ -23,7 +23,7 @@
     "url": "/issues"
   },
   "author": "Nick Prokesch <nick@prokes.ch> ()",
-  "license": "MIT",
+  "license": "UNLICENSED",
   "homepage": "#readme",
   "devDependencies": {
     "@babel/core": "^7.26.0",
