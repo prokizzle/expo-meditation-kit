@@ -33,6 +33,7 @@ import { parseCatalogAudioRef } from '../supabase/catalogAudio';
 import { catalogAudio } from '../supabase/catalogAudioClient';
 import { useResignOnFailure } from './useResignOnFailure';
 import { playerStatus } from './playerStatus';
+import { parseSessionMinutes, sessionTargetMs } from './sessionLength';
 
 const THEME_TO_COVER: Record<string, CoverKind> = {
   grounding: 'grounding',
@@ -192,7 +193,7 @@ async function toChunkSpecs(chunks: readonly Chunk[]): Promise<ChunkSpec[]> {
 }
 
 export default function PlayerRoute({ PlayerView = Player, appName = 'BecomingOne', defaultAmbientPath = DEFAULT_AMBIENT_PATH }: { PlayerView?: ComponentType<PlayerProps>; appName?: string; defaultAmbientPath?: string | null }) {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, minutes } = useLocalSearchParams<{ id: string; minutes?: string }>();
   const router = useRouter();
   const detail = useMeditationDetail(id);
 
@@ -272,8 +273,10 @@ export default function PlayerRoute({ PlayerView = Player, appName = 'BecomingOn
       detail.data.meditation.duration > 0
         ? detail.data.meditation.duration
         : detail.data.chunks.reduce((sum, c) => sum + (c.duration || 0), 0);
-    return rawSeconds > 0 ? Math.round(rawSeconds * 1000) : DEFAULT_TARGET_DURATION_MS;
-  }, [id, detail]);
+    if (rawSeconds <= 0) return DEFAULT_TARGET_DURATION_MS;
+    // A chosen session length (SAT-124, Example) pads silence evenly, never below the recording.
+    return sessionTargetMs(Math.round(rawSeconds * 1000), parseSessionMinutes(minutes));
+  }, [id, detail, minutes]);
 
   // Per-meditation ambient soundscape, falling back to the app default when the
   // meditation doc doesn't specify one.
