@@ -72,3 +72,24 @@ describe('rowToCourse', () => {
     expect(c.publishedAt).toBeUndefined();
   });
 });
+
+describe('draft status (SAT-126)', () => {
+  const med: MeditationRow = {
+    id: 'm1', title: 'Calm', theme: null, has_chunks: true, duration: 60, audio_url: null,
+    cover_asset: null, mantra: null, author: null, ambient_url: null, ambient_label: null,
+  };
+  const course: CourseRow = {
+    id: 'c1', title: 'Start', meditation_ids: ['m1'], description: null, cover_asset: null,
+    sort_order: null, published_at: null,
+  };
+  it('marks a draft row, which only a content reviewer can read', () => {
+    expect(rowToMeditation({ ...med, status: 'draft' }).isDraft).toBe(true);
+    expect(rowToCourse({ ...course, status: 'draft' }).isDraft).toBe(true);
+  });
+  it('leaves published rows, and catalogs without a status, unmarked', () => {
+    expect(rowToMeditation({ ...med, status: 'published' })).not.toHaveProperty('isDraft');
+    expect(rowToMeditation(med)).not.toHaveProperty('isDraft');
+    expect(rowToCourse({ ...course, status: 'published' })).not.toHaveProperty('isDraft');
+    expect(rowToCourse(course)).not.toHaveProperty('isDraft');
+  });
+});

@@ -34,6 +34,8 @@ export interface Meditation {
   // Both fall back to the app default when absent.
   ambientUrl?: string;
   ambientLabel?: string;
+  // Example only (SAT-126): set on a draft, which only a content reviewer can read.
+  isDraft?: boolean;
 }
 
 export interface Chunk {
@@ -61,6 +63,8 @@ export interface Course {
   // foundational content before later releases. Optional because the
   // type is a Firestore Timestamp and legacy docs may lack the field.
   publishedAt?: Timestamp;
+  // Example only (SAT-126): set on a draft, which only a content reviewer can read.
+  isDraft?: boolean;
 }
 
 // ── collection refs ────────────────────────────────────────────────────

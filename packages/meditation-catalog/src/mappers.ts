@@ -15,6 +15,8 @@ export interface MeditationRow {
   author: string | null;
   ambient_url: string | null;
   ambient_label: string | null;
+  /** Example only (SAT-126): 'draft' rows reach content reviewers alone. */
+  status?: string | null;
 }
 
 export interface ChunkRow {
@@ -35,6 +37,8 @@ export interface CourseRow {
   cover_asset: string | null;
   sort_order: number | null;
   published_at: string | null;
+  /** Example only (SAT-126). */
+  status?: string | null;
 }
 
 /** Firestore-Timestamp-compatible shim. The codebase reads these values three
@@ -56,6 +60,11 @@ export function timestampLike(iso: string | null): TimestampLike | undefined {
   return { toMillis: () => ms, seconds: Math.floor(ms / 1000), toDate: () => new Date(date) };
 }
 
+/** Only a draft is marked, so published rows keep the shape every other catalog maps to. */
+function draftMark(status: string | null | undefined): { isDraft?: true } {
+  return status === 'draft' ? { isDraft: true } : {};
+}
+
 export function rowToMeditation(r: MeditationRow): Meditation {
   return {
     id: r.id,
@@ -69,6 +78,7 @@ export function rowToMeditation(r: MeditationRow): Meditation {
     author: r.author ?? undefined,
     ambientUrl: r.ambient_url ?? undefined,
     ambientLabel: r.ambient_label ?? undefined,
+    ...draftMark(r.status),
   };
 }
 
@@ -95,5 +105,6 @@ export function rowToCourse(r: CourseRow): Course {
     coverAsset: r.cover_asset ?? undefined,
     order: r.sort_order ?? undefined,
     publishedAt: timestampLike(r.published_at) as Course['publishedAt'],
+    ...draftMark(r.status),
   };
 }
