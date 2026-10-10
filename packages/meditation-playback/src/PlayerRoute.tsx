@@ -29,6 +29,10 @@ import {
 } from '../navigation/reflectionGuard';
 import type { CoverKind } from '../theme/tokens';
 import { USE_SUPABASE } from '../supabase/config';
+import { parseCatalogAudioRef } from '../supabase/catalogAudio';
+import { catalogAudio } from '../supabase/catalogAudioClient';
+import { useResignOnFailure } from './useResignOnFailure';
+import { playerStatus } from './playerStatus';
 
 const THEME_TO_COVER: Record<string, CoverKind> = {
   grounding: 'grounding',
@@ -87,6 +91,11 @@ function mapToLesson(meditation: Meditation, targetDurationMs: number, appName: 
 const redact = (url: string): string => redactUrl(url) ?? '[redacted]';
 
 async function resolveChunkUrl(audioUrl: string): Promise<string> {
+  // Catalog audio in a private bucket (SAT-126): signed as the reader, for a few hours.
+  if (parseCatalogAudioRef(audioUrl)) {
+    playbackLog('info', 'resolveChunkUrl: catalog→sign');
+    return catalogAudio.signOne(audioUrl);
+  }
   // Supabase content stores absolute, ready-to-play URLs, except raw GCS values copied over
   // from Firestore by the seed; those fall through to the signing branch below.
   if (isPlayableWithoutSigning(audioUrl, USE_SUPABASE)) {
@@ -143,6 +152,13 @@ async function toChunkSpecs(chunks: readonly Chunk[]): Promise<ChunkSpec[]> {
   // missing that one chunk.
   const usable = chunks.filter(isUsableChunk);
   playbackLog('info', 'toChunkSpecs: input', { total: chunks.length, usable: usable.length });
+  // One signing call for every private catalog object; each chunk below then reads it from the
+  // signer's cache. A failure here is not fatal: each chunk retries alone and is dropped if it fails.
+  await catalogAudio.signAll(usable.map(c => c.audioUrl)).catch((err: unknown) => {
+    playbackLog('error', 'toChunkSpecs: batch sign failed', {
+      error: err instanceof Error ? err.message : String(err),
+    });
+  });
   const specs = await Promise.all(
     usable.map(async (c): Promise<ChunkSpec | null> => {
       try {
@@ -356,6 +372,11 @@ export default function PlayerRoute({ PlayerView = Player, appName = 'BecomingOn
   // Mirror live SDK state into the UI by reading the store the manager
   // writes to.
   const playbackState = usePlaybackStore(s => s.playbackState);
+  // A signed URL can expire or be refused mid-session: re-sign once and prepare again (SAT-126).
+  const sessionAudio = detail.status === 'ready' && detail.data.meditation.id === id
+    ? sessionChunks(detail.data.meditation, detail.data.chunks)
+    : null;
+  const willResign = useResignOnFailure(id, sessionAudio, toChunkSpecs, setChunkSpecs);
   const isPlaying = usePlaybackStore(selectIsPlaying);
   const progress = usePlaybackStore(selectProgress);
   const ambientAvailable = usePlaybackStore(selectAmbientAvailable);
@@ -387,7 +408,14 @@ export default function PlayerRoute({ PlayerView = Player, appName = 'BecomingOn
 
   return (
     <PlayerView
-      status={detail.status === 'error' || (!resolving && chunkSpecs.length === 0) || playbackState === 'failed' ? 'error' : !lesson || resolving || playbackState === 'loading' ? 'loading' : 'ready'}
+      status={playerStatus({
+        detailFailed: detail.status === 'error',
+        resolving,
+        hasChunks: chunkSpecs.length > 0,
+        hasLesson: !!lesson,
+        playbackState,
+        willResign,
+      })}
       lessonId={id}
       lesson={lesson}
       playback={playback}
