@@ -11,6 +11,8 @@ import {
   type PlayerPlaybackController,
 } from '../screens/Player';
 import { useMeditationDetail, getDownloadURL } from '../firebase';
+import type { MeditationDetail } from '../firebase/useMeditationDetail';
+import type { Async } from '../firebase/asyncResult';
 import type { Chunk, Meditation } from '../firebase';
 import { playbackManager } from '../playback/manager';
 import { playbackLog } from '../playback/log';
@@ -31,6 +33,7 @@ import type { CoverKind } from '../theme/tokens';
 import { USE_SUPABASE } from '../supabase/config';
 import { parseCatalogAudioRef } from '../supabase/catalogAudio';
 import { catalogAudio } from '../supabase/catalogAudioClient';
+import { sessionMetadataFor } from './sessionMetadata';
 import { useResignOnFailure } from './useResignOnFailure';
 import { playerStatus } from './playerStatus';
 import { parseSessionMinutes, sessionTargetMs } from './sessionLength';
@@ -192,10 +195,28 @@ async function toChunkSpecs(chunks: readonly Chunk[]): Promise<ChunkSpec[]> {
   return specs.filter((s): s is ChunkSpec => s !== null);
 }
 
-export default function PlayerRoute({ PlayerView = Player, appName = 'BecomingOne', defaultAmbientPath = DEFAULT_AMBIENT_PATH }: { PlayerView?: ComponentType<PlayerProps>; appName?: string; defaultAmbientPath?: string | null }) {
+export default function PlayerRoute({
+  PlayerView = Player,
+  appName = 'BecomingOne',
+  defaultAmbientPath = DEFAULT_AMBIENT_PATH,
+  useDetail = useMeditationDetail,
+  kind,
+}: {
+  PlayerView?: ComponentType<PlayerProps>;
+  appName?: string;
+  defaultAmbientPath?: string | null;
+  /** Loads what this route plays. Fixed per route: it is called as a hook. */
+  useDetail?: (id: string | null | undefined) => Async<MeditationDetail>;
+  /**
+   * 'talk' (SAT-130, Example): the recording plays at its own length, never padded to a chosen session
+   * length, and the session is marked a talk, so finishing it opens no reflection.
+   */
+  kind?: 'talk';
+}) {
   const { id, minutes } = useLocalSearchParams<{ id: string; minutes?: string }>();
   const router = useRouter();
-  const detail = useMeditationDetail(id);
+  const detail = useDetail(id);
+  const sessionMinutes = kind === 'talk' ? undefined : minutes;
 
   const [resolving, setResolving] = useState(true);
   const [chunkSpecs, setChunkSpecs] = useState<readonly ChunkSpec[]>([]);
@@ -275,8 +296,8 @@ export default function PlayerRoute({ PlayerView = Player, appName = 'BecomingOn
         : detail.data.chunks.reduce((sum, c) => sum + (c.duration || 0), 0);
     if (rawSeconds <= 0) return DEFAULT_TARGET_DURATION_MS;
     // A chosen session length (SAT-124, Example) pads silence evenly, never below the recording.
-    return sessionTargetMs(Math.round(rawSeconds * 1000), parseSessionMinutes(minutes));
-  }, [id, detail, minutes]);
+    return sessionTargetMs(Math.round(rawSeconds * 1000), parseSessionMinutes(sessionMinutes));
+  }, [id, detail, sessionMinutes]);
 
   // Per-meditation ambient soundscape, falling back to the app default when the
   // meditation doc doesn't specify one.
@@ -329,15 +350,18 @@ export default function PlayerRoute({ PlayerView = Player, appName = 'BecomingOn
     return mapToLesson(detail.data.meditation, targetDurationMs, appName);
   }, [id, detail, targetDurationMs, appName]);
 
+  // A talk sets writeHealthKit: false, so it is never logged as mindful minutes (SAT-130).
   const sessionMetadata = useMemo(
-    () => ({
-      title: detail.status === 'ready' ? detail.data.meditation.title : appName,
-      artist:
-        detail.status === 'ready'
-          ? (detail.data.meditation.author ?? appName)
-          : appName,
-    }),
-    [detail, appName],
+    () =>
+      sessionMetadataFor({
+        title: detail.status === 'ready' ? detail.data.meditation.title : appName,
+        artist:
+          detail.status === 'ready'
+            ? (detail.data.meditation.author ?? appName)
+            : appName,
+        kind,
+      }),
+    [detail, appName, kind],
   );
 
   // Ask the user for HealthKit permission the first time the Player
@@ -363,6 +387,7 @@ export default function PlayerRoute({ PlayerView = Player, appName = 'BecomingOn
         meta: `${lesson.author}${lesson.course ? ` · ${lesson.course}` : ''}`,
         coverKind: lesson.coverKind,
         totalSeconds: lesson.totalSeconds,
+        ...(kind === 'talk' ? { kind } : {}),
       },
       chunks: chunkSpecs,
       targetDurationMs,
@@ -370,7 +395,7 @@ export default function PlayerRoute({ PlayerView = Player, appName = 'BecomingOn
     });
     // NB: no cleanup. Audio survives this route unmounting so the user
     // can keep listening while browsing Library / Home.
-  }, [id, lesson, chunkSpecs, targetDurationMs, sessionMetadata]);
+  }, [id, lesson, chunkSpecs, targetDurationMs, sessionMetadata, kind]);
 
   // Mirror live SDK state into the UI by reading the store the manager
   // writes to.
@@ -424,7 +449,7 @@ export default function PlayerRoute({ PlayerView = Player, appName = 'BecomingOn
       playback={playback}
       ambient={ambient}
       onClose={() => router.back()}
-      onMore={openReflection}
+      onMore={kind === 'talk' ? undefined : openReflection}
       onEndSession={async () => {
         await playbackManager.stop();
         router.back();

@@ -482,3 +482,14 @@ describe('store module exports', () => {
     expect(formatClock).not.toBe(remainingLabel);
   });
 });
+
+describe('migrateNowPlaying keeps a talk marked as a talk (SAT-130)', () => {
+  const base = { lessonId: 'example-talk-1', title: 'T', meta: 'm', coverKind: 'grounding', totalSeconds: 60, clientSessionId: 'c' };
+  it('keeps kind "talk", so a talk resumed after a relaunch still never counts as a meditation', () => {
+    expect(migrateNowPlaying({ ...base, kind: 'talk' })).toEqual({ ...base, kind: 'talk' });
+  });
+  it('drops any other kind, leaving the snapshot a meditation as before', () => {
+    expect(migrateNowPlaying({ ...base, kind: 'podcast' })).toEqual(base);
+    expect(migrateNowPlaying(base)).toEqual(base);
+  });
+});

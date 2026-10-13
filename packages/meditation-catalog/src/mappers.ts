@@ -1,7 +1,7 @@
 // Pure mappers: Supabase (snake_case) content rows → the app's existing models.
 // Kept network-free so they're unit-tested to full coverage. Shapes match
 // src/firebase/firestore.ts exactly so downstream call sites are untouched.
-import type { Meditation, Chunk, Course, ChunkFunction } from '../firebase/firestore';
+import type { Meditation, Chunk, Course, ChunkFunction, CourseSession, Talk } from '../firebase/firestore';
 
 export interface MeditationRow {
   id: string;
@@ -38,6 +38,31 @@ export interface CourseRow {
   sort_order: number | null;
   published_at: string | null;
   /** Example only (SAT-126). */
+  status?: string | null;
+}
+
+/** Example only (SAT-130). */
+export interface TalkRow {
+  id: string;
+  title: string;
+  author: string | null;
+  duration: number | null;
+  audio_url: string;
+  cover_asset: string | null;
+  status?: string | null;
+}
+
+/** Example only (SAT-130). */
+export interface CourseSessionRow {
+  id: string;
+  course_id: string;
+  order_index: number;
+  title: string;
+  description: string | null;
+  talk_id: string | null;
+  meditation_id: string;
+  notice: string;
+  cover_asset: string | null;
   status?: string | null;
 }
 
@@ -107,4 +132,49 @@ export function rowToCourse(r: CourseRow): Course {
     publishedAt: timestampLike(r.published_at) as Course['publishedAt'],
     ...draftMark(r.status),
   };
+}
+
+export function rowToTalk(r: TalkRow): Talk {
+  return {
+    id: r.id,
+    title: r.title,
+    ...(r.author ? { author: r.author } : {}),
+    duration: r.duration ?? 0,
+    audioUrl: r.audio_url,
+    ...(r.cover_asset ? { coverAsset: r.cover_asset } : {}),
+    ...draftMark(r.status),
+  };
+}
+
+/** `talk` is the session's talk when the reader can read it; a session without one plays its meditation alone. */
+export function rowToCourseSession(r: CourseSessionRow, talk: Talk | undefined): CourseSession {
+  return {
+    id: r.id,
+    courseId: r.course_id,
+    order: r.order_index,
+    title: r.title,
+    description: r.description ?? '',
+    ...(talk ? { talk } : {}),
+    meditationId: r.meditation_id,
+    notice: r.notice,
+    ...(r.cover_asset ? { coverAsset: r.cover_asset } : {}),
+    ...draftMark(r.status),
+  };
+}
+
+/**
+ * A course's sessions in order, each with its talk when that talk is among the readable `talks` and
+ * has a known length. sessionChunks plays whole audio only with a positive duration, so a talk
+ * without one would open an empty player; its session plays the meditation alone instead.
+ * publish.py always writes a positive duration (duration() refuses anything else).
+ */
+export function assembleCourseSessions(
+  sessions: readonly CourseSessionRow[],
+  talks: readonly TalkRow[],
+): CourseSession[] {
+  const playable = talks.filter((t) => typeof t.duration === 'number' && t.duration > 0);
+  const talkById = new Map(playable.map((t) => [t.id, rowToTalk(t)]));
+  return [...sessions]
+    .sort((a, b) => a.order_index - b.order_index)
+    .map((r) => rowToCourseSession(r, r.talk_id ? talkById.get(r.talk_id) : undefined));
 }

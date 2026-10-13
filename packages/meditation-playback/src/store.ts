@@ -31,6 +31,8 @@ export interface NowPlayingSnapshot {
   /** Client-generated, stable for one session; idempotency key for
    *  meditation_sessions so a re-fired finish callback can't double-count. */
   clientSessionId: string;
+  /** Set only for a talk (SAT-130, Example): a finished talk is not a meditation and opens no reflection. */
+  kind?: 'talk';
 }
 
 export interface PlaybackStoreState {

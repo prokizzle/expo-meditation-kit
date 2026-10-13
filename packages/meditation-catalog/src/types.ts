@@ -67,6 +67,33 @@ export interface Course {
   isDraft?: boolean;
 }
 
+/** A talk (SAT-130, Example only): one recording played whole before a session's meditation. */
+export interface Talk {
+  id: string;
+  title: string;
+  author?: string;
+  /** Recording length in seconds; 0 when unknown. */
+  duration: number;
+  audioUrl: string;
+  coverAsset?: string;
+  isDraft?: boolean;
+}
+
+/** One session of a course (SAT-130, Example only): an optional talk, then a meditation, with a notice. */
+export interface CourseSession {
+  id: string;
+  courseId: string;
+  order: number;
+  title: string;
+  description: string;
+  /** Absent when the session has none, or when its talk is not readable (a draft). */
+  talk?: Talk;
+  meditationId: string;
+  notice: string;
+  coverAsset?: string;
+  isDraft?: boolean;
+}
+
 // ── collection refs ────────────────────────────────────────────────────
 
 export function meditationsCollection(): CollectionReference<Meditation> {

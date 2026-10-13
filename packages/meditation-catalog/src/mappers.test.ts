@@ -1,4 +1,5 @@
 import {
+  rowToTalk, rowToCourseSession, assembleCourseSessions,
   rowToMeditation, rowToChunk, rowToCourse,
   type MeditationRow, type ChunkRow, type CourseRow,
 } from './mappers';
@@ -91,5 +92,60 @@ describe('draft status (SAT-126)', () => {
     expect(rowToMeditation(med)).not.toHaveProperty('isDraft');
     expect(rowToCourse({ ...course, status: 'published' })).not.toHaveProperty('isDraft');
     expect(rowToCourse(course)).not.toHaveProperty('isDraft');
+  });
+});
+
+describe('course sessions and talks (SAT-130)', () => {
+  it('maps a talk row to a Talk, marking a draft', () => {
+    expect(rowToTalk({
+      id: 'example-talk-1', title: 'Why awareness', author: null, duration: 612,
+      audio_url: 'storage://example-content/example/abc.mp3', cover_asset: null, status: 'draft',
+    })).toEqual({
+      id: 'example-talk-1', title: 'Why awareness', duration: 612,
+      audioUrl: 'storage://example-content/example/abc.mp3', isDraft: true,
+    });
+    expect(rowToTalk({
+      id: 't', title: 'T', author: 'A', duration: null, audio_url: 'storage://b/k', cover_asset: 'storage://b/c.png',
+    })).toEqual({ id: 't', title: 'T', author: 'A', duration: 0, audioUrl: 'storage://b/k', coverAsset: 'storage://b/c.png' });
+  });
+
+  it('maps a session row, attaching its talk when it has one', () => {
+    const talk = { id: 'example-talk-1', title: 'Why awareness', duration: 612, audioUrl: 'storage://b/k' };
+    const row = {
+      id: 'example-s1', course_id: 'example-course', order_index: 0, title: 'Session one', description: null,
+      talk_id: 'example-talk-1', meditation_id: 'example-m1', notice: 'Not therapy.', cover_asset: null, status: 'published',
+    };
+    expect(rowToCourseSession(row, talk)).toEqual({
+      id: 'example-s1', courseId: 'example-course', order: 0, title: 'Session one', description: '',
+      talk, meditationId: 'example-m1', notice: 'Not therapy.',
+    });
+    expect(rowToCourseSession({ ...row, talk_id: null, description: 'D', cover_asset: 'storage://b/c.png', status: 'draft' }, undefined))
+      .toEqual({
+        id: 'example-s1', courseId: 'example-course', order: 0, title: 'Session one', description: 'D',
+        meditationId: 'example-m1', notice: 'Not therapy.', coverAsset: 'storage://b/c.png', isDraft: true,
+      });
+  });
+});
+
+describe('assembleCourseSessions (SAT-130)', () => {
+  const session = (id: string, order: number, talkId: string | null) => ({
+    id, course_id: 'c', order_index: order, title: id, description: '', talk_id: talkId,
+    meditation_id: `m-${id}`, notice: 'n', cover_asset: null,
+  });
+  const talk = { id: 't1', title: 'T1', author: null, duration: 60, audio_url: 'storage://b/t1', cover_asset: null };
+
+  it('orders sessions and attaches each readable talk; an unreadable talk leaves the meditation alone', () => {
+    const sessions = assembleCourseSessions([session('b', 1, 't-missing'), session('a', 0, 't1')], [talk]);
+    expect(sessions.map((s) => s.id)).toEqual(['a', 'b']);
+    expect(sessions[0].talk?.id).toBe('t1');
+    expect(sessions[1].talk).toBeUndefined();
+  });
+
+  it('leaves out a talk with no known length, which the player could not play (Copilot on #1034)', () => {
+    for (const duration of [null, 0]) {
+      const [only] = assembleCourseSessions([session('a', 0, 't1')], [{ ...talk, duration }]);
+      expect(only.talk).toBeUndefined();
+      expect(only.meditationId).toBe('m-a');
+    }
   });
 });

@@ -28,6 +28,13 @@ function clamp01(value: number): number {
   return Math.max(0, Math.min(1, value));
 }
 
+/**
+ * Told when a session finishes on its own: the finished lesson, and that session's own snapshot
+ * (null when the engine holds no session), never the store's nowPlaying, which may already name
+ * the next session.
+ */
+export type FinishedListener = (lessonId: string | null, session: NowPlayingSnapshot | null) => void;
+
 interface LoadArgs {
   lessonId: string;
   // The route passes a snapshot WITHOUT a clientSessionId — the manager
@@ -62,7 +69,13 @@ class PlaybackManager {
   private inFlightLessonId: string | null = null;
   private pendingSeekFraction: number | null = null;
   private pendingSeekUntil = 0;
-  private finishedListeners = new Set<(lessonId: string | null) => void>();
+  private finishedListeners = new Set<FinishedListener>();
+  /**
+   * The snapshot of the session the engine holds, set together with currentLessonId (SAT-130).
+   * The store's nowPlaying is replaced as soon as a new load starts, before the outgoing session
+   * stops, so a finish must carry this one instead.
+   */
+  private currentSession: NowPlayingSnapshot | null = null;
 
   private attachListeners(): void {
     if (this.listenersAttached) return;
@@ -105,6 +118,7 @@ class PlaybackManager {
     });
     MeditationAudio.addFinishedListener(() => {
       const finishedLessonId = this.currentLessonId;
+      const finishedSession = this.currentSession;
       playbackLog('info', 'finished', { lessonId: finishedLessonId });
       // Natural completion → wipe the persisted resume position for the
       // finished lesson so the Continue row offers a fresh start.
@@ -116,7 +130,7 @@ class PlaybackManager {
       });
       this.finishedListeners.forEach((cb) => {
         try {
-          cb(finishedLessonId);
+          cb(finishedLessonId, finishedSession);
         } catch {
           // Listener errors must not stop other subscribers from firing.
         }
@@ -199,7 +213,10 @@ class PlaybackManager {
     });
 
     // Same decision as the id reuse above: a finished or failed session is prepared again.
-    if (sameLessonActive) return;
+    if (sameLessonActive) {
+      this.refreshCurrentSession(args.lessonId, { ...args.snapshot, clientSessionId });
+      return;
+    }
     const loadGeneration = this.loadGeneration + 1;
     this.loadGeneration = loadGeneration;
     this.inFlightLessonId = args.lessonId;
@@ -218,6 +235,7 @@ class PlaybackManager {
       if (this.loadGeneration !== loadGeneration) return;
     }
     this.currentLessonId = args.lessonId;
+    this.currentSession = { ...args.snapshot, clientSessionId };
     this.isPrepared = false;
     this.pendingSeekFraction = null;
     this.pendingSeekUntil = 0;
@@ -271,6 +289,7 @@ class PlaybackManager {
         },
       });
       this.currentLessonId = null;
+      this.currentSession = null;
       // Stop the ambient player for the dead session, but keep the URL
       // + isAvailable flag intact — those are set independently via
       // setAmbientUrl() and shouldn't be wiped by a transient lesson
@@ -312,6 +331,7 @@ class PlaybackManager {
     await MeditationAudio.stop().catch(() => {});
     await this.stopAmbientLayer({ clearAvailability: true });
     this.currentLessonId = null;
+    this.currentSession = null;
     this.stopInFlight = false;
     this.isPrepared = false;
     this.pendingSeekFraction = null;
@@ -463,13 +483,18 @@ class PlaybackManager {
     }
   }
 
+  /** A re-bind of the loaded lesson refreshes the snapshot a finish will carry. */
+  private refreshCurrentSession(lessonId: string, session: NowPlayingSnapshot): void {
+    if (this.currentLessonId === lessonId) this.currentSession = session;
+  }
+
   // ── observers ───────────────────────────────────────────────────────
 
   get currentLesson(): string | null {
     return this.currentLessonId;
   }
 
-  addFinishedListener(cb: (lessonId: string | null) => void): () => void {
+  addFinishedListener(cb: FinishedListener): () => void {
     this.finishedListeners.add(cb);
     return () => {
       this.finishedListeners.delete(cb);

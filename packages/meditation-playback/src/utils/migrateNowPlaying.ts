@@ -38,5 +38,7 @@ export function migrateNowPlaying(value: unknown): NowPlayingSnapshot | null {
     // Deterministic backfill — no randomness in a pure migrator. Keep an
     // existing id, else empty. The manager generates a fresh id at load.
     clientSessionId: typeof snapshot.clientSessionId === 'string' ? snapshot.clientSessionId : '',
+    // A talk stays a talk across a relaunch (SAT-130); anything else is a meditation, as before.
+    ...(snapshot.kind === 'talk' ? { kind: 'talk' as const } : {}),
   };
 }
