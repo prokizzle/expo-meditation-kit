@@ -83,13 +83,7 @@ actor EncryptedAudioCache {
         // Download, encrypt, and cache
         Self.logger.debug("Downloading and encrypting: \(remoteURL.lastPathComponent, privacy: .public)")
 
-        let (tempURL, _) = try await urlSession.download(from: remoteURL)
-        let audioData = try Data(contentsOf: tempURL)
-        do {
-            try fileManager.removeItem(at: tempURL)
-        } catch {
-            Self.logger.warning("Failed to remove temp download file: \(error.localizedDescription)")
-        }
+        let audioData = try await downloadAudio(from: remoteURL)
 
         // Encrypt and save
         let encryptedData = try encrypt(audioData)
@@ -123,13 +117,7 @@ actor EncryptedAudioCache {
         do {
             Self.logger.debug("Prefetching: \(remoteURL.lastPathComponent, privacy: .public)")
 
-            let (tempURL, _) = try await urlSession.download(from: remoteURL)
-            let audioData = try Data(contentsOf: tempURL)
-            do {
-                try fileManager.removeItem(at: tempURL)
-            } catch {
-                Self.logger.warning("Failed to remove temp download file: \(error.localizedDescription)")
-            }
+            let audioData = try await downloadAudio(from: remoteURL)
 
             let encryptedData = try encrypt(audioData)
             try encryptedData.write(to: encryptedPath, options: [.atomic, .completeFileProtection])
@@ -139,6 +127,20 @@ actor EncryptedAudioCache {
         } catch {
             let errMsg = error.localizedDescription
             Self.logger.error("Prefetch failed for \(remoteURL.lastPathComponent, privacy: .public): \(errMsg)")
+        }
+    }
+
+    /// Deletes the cache entry for `remoteURL`, so the next load downloads it again.
+    ///
+    /// Called when a cached file will not open as audio: without this, every later load of the
+    /// same object would hit the bad entry.
+    func invalidate(_ remoteURL: URL) {
+        let encryptedPath = cacheDirectory.appendingPathComponent(cacheKey(for: remoteURL) + ".enc")
+        guard fileManager.fileExists(atPath: encryptedPath.path) else { return }
+        do {
+            try fileManager.removeItem(at: encryptedPath)
+        } catch {
+            Self.logger.warning("Failed to invalidate cache entry: \(error.localizedDescription)")
         }
     }
 
@@ -170,17 +172,30 @@ actor EncryptedAudioCache {
 
     // MARK: - Hashing
 
-    /// Computes a SHA-256 cache key from a URL string.
+    /// The cache file name for `url`: SHA-256 hex of `AudioCacheKey.identity(for:)`, so a
+    /// re-signed Supabase URL maps to the entry its earlier signing wrote.
     ///
     /// Exposed at module visibility (`internal`) so the standalone Tuist test
-    /// target can verify hash determinism via `@testable import`. The hash is
-    /// content-addressable and side-effect free, so any production code in
-    /// this module that needs a cache key can call this directly — there's no
-    /// "tests only" contract beyond the visibility itself.
-    internal nonisolated func cacheKey(for url: URL) -> String {
-        let data = Data(url.absoluteString.utf8)
-        let hash = SHA256.hash(data: data)
-        return hash.compactMap { String(format: "%02x", $0) }.joined()
+    /// target can verify it via `@testable import`.
+    nonisolated func cacheKey(for url: URL) -> String {
+        AudioCacheKey.key(for: url)
+    }
+
+    // MARK: - Download
+
+    /// Downloads `remoteURL` and returns its bytes, throwing on a non-2xx response so an HTTP
+    /// error body is never encrypted into the cache.
+    private func downloadAudio(from remoteURL: URL) async throws -> Data {
+        let (tempURL, response) = try await urlSession.download(from: remoteURL)
+        defer {
+            do {
+                try fileManager.removeItem(at: tempURL)
+            } catch {
+                Self.logger.warning("Failed to remove temp download file: \(error.localizedDescription)")
+            }
+        }
+        try AudioCacheKey.validateDownload(response: response)
+        return try Data(contentsOf: tempURL)
     }
 
     // MARK: - Encryption

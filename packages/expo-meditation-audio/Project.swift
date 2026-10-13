@@ -12,6 +12,7 @@ let project = Project(
             infoPlist: .default,
             sources: [
                 "ios/AmbientPlayer.swift",
+                "ios/AudioCacheKey.swift",
                 "ios/AudioEngine.swift",
                 "ios/AudioEngine+Mock.swift",
                 "ios/AudioEngine+Protocol.swift",

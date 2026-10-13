@@ -294,7 +294,16 @@ final class AVAudioEngineImpl: NSObject, AudioEngine {
     func load(url: URL) async throws {
         try await configureAudioSession()
         let localURL = try await resolveLocalURL(for: url)
-        try initializePlayer(localURL: localURL)
+        do {
+            try initializePlayer(localURL: localURL)
+        } catch {
+            // A cached file that will not open as audio would fail every later load of the
+            // same object; drop it so the next attempt downloads again (SAT-128).
+            if !url.isFileURL {
+                await EncryptedAudioCache.shared.invalidate(url)
+            }
+            throw error
+        }
     }
 
     private func configureAudioSession() async throws {

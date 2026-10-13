@@ -7,7 +7,6 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.KeyStore
-import java.security.MessageDigest
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -20,7 +19,8 @@ class CacheException(message: String) : Exception(message)
  * to a short-lived temp file only for playback. Mirrors iOS `EncryptedAudioCache`:
  * the key is a per-device random key (AndroidKeyStore here, Keychain there) — so
  * this is local at-rest protection, NOT a shared server key, and Android is free
- * to use its own scheme. Cache key = SHA-256(url) hex, matching the iOS layout.
+ * to use its own scheme. Cache key = [AudioCacheKey.key], matching the iOS layout:
+ * a re-signed Supabase URL maps to the entry its earlier signing wrote (SAT-128).
  *
  * On-disk format per `.enc` file: 12-byte GCM IV ‖ ciphertext ‖ 16-byte tag.
  */
@@ -52,7 +52,7 @@ class EncryptedAudioCache(context: Context) {
   }
 
   private fun ensureCached(remoteUrl: String): File {
-    val key = cacheKey(remoteUrl)
+    val key = AudioCacheKey.key(remoteUrl)
     val encrypted = File(cacheDir, "$key.enc")
     if (encrypted.exists()) return encrypted
     val plaintext = download(remoteUrl)
@@ -73,11 +73,6 @@ class EncryptedAudioCache(context: Context) {
       tmp.delete()
     }
   }
-
-  private fun cacheKey(url: String): String =
-    MessageDigest.getInstance("SHA-256")
-      .digest(url.toByteArray(Charsets.UTF_8))
-      .joinToString("") { "%02x".format(it) }
 
   private fun download(remoteUrl: String): ByteArray {
     val conn = (URL(remoteUrl).openConnection() as HttpURLConnection).apply {

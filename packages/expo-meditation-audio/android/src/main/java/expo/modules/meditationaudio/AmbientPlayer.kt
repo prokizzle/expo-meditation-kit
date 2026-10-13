@@ -13,7 +13,6 @@ import androidx.media3.exoplayer.ExoPlayer
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
-import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
@@ -160,7 +159,7 @@ class AmbientPlayer(context: Context) {
     if (url.startsWith("/")) return File(url)
     // Keep the source extension, as iOS does, so ExoPlayer picks the extractor from the
     // name instead of relying on content sniffing (less reliable for m4a and friends).
-    val name = "${cacheKey(url)}.${extensionOf(url)}"
+    val name = "${AudioCacheKey.key(url)}.${extensionOf(url)}"
     val cached = File(cacheDir, name)
     if (cached.exists()) return cached
     val tmp = File(cacheDir, "$name.tmp")
@@ -184,11 +183,6 @@ class AmbientPlayer(context: Context) {
     val ext = Uri.parse(url).lastPathSegment?.substringAfterLast('.', "")?.lowercase().orEmpty()
     return if (ext.length in 1..5 && ext.all { it.isLetterOrDigit() }) ext else "mp3"
   }
-
-  private fun cacheKey(url: String): String =
-    MessageDigest.getInstance("SHA-256")
-      .digest(url.toByteArray(Charsets.UTF_8))
-      .joinToString("") { "%02x".format(it) }
 
   private fun download(url: String): ByteArray {
     val conn = (URL(url).openConnection() as HttpURLConnection).apply {

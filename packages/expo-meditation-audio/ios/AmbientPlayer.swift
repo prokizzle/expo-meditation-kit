@@ -7,7 +7,6 @@
 //
 
 import AVFoundation
-import CryptoKit
 import os
 
 @MainActor
@@ -104,7 +103,13 @@ final class AmbientPlayer {
             return cached
         }
 
-        let (tempURL, _) = try await urlSession.download(from: url)
+        let (tempURL, response) = try await urlSession.download(from: url)
+        do {
+            try AudioCacheKey.validateDownload(response: response)
+        } catch {
+            try? FileManager.default.removeItem(at: tempURL)
+            throw error
+        }
 
         // replaceItemAt replaces an existing item; it is not a move into an empty
         // destination. First use has no cached file, so move there, and keep
@@ -128,16 +133,16 @@ final class AmbientPlayer {
         }
     }
 
-    /// Cache location for a remote ambient asset, keyed by a SHA-256 of the FULL URL.
+    /// Cache location for a remote ambient asset, keyed by `AudioCacheKey`: a SHA-256 of the
+    /// full URL, minus the token of a Supabase signed URL.
     ///
     /// Keying by basename made distinct assets such as `/rain.mp3` and `/river/rain.mp3`
     /// share one file, so the second meditation played whichever was cached first. This
-    /// matches the Android AmbientPlayer, which also hashes the whole URL.
+    /// matches the Android AmbientPlayer, which uses the same key.
     private static func cacheURL(for url: URL) -> URL {
         let cacheDir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("ambient", isDirectory: true)
-        let digest = SHA256.hash(data: Data(url.absoluteString.utf8))
-        let key = digest.map { String(format: "%02x", $0) }.joined()
+        let key = AudioCacheKey.key(for: url)
         let ext = url.pathExtension.isEmpty ? "mp3" : url.pathExtension
         return cacheDir.appendingPathComponent(key).appendingPathExtension(ext)
     }
