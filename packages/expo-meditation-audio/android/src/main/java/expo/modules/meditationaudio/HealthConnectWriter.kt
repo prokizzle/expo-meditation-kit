@@ -43,8 +43,12 @@ class HealthConnectWriter(context: Context) {
     }
   }
 
-  /** Write a mindful session [start, end]. Returns true on success. */
-  suspend fun writeMindfulSession(start: Instant, end: Instant): Boolean {
+  /**
+   * Write a mindful session [start, end]. [sessionId] becomes the record's client record id, so a
+   * second write of the same session updates it instead of adding a duplicate. Returns true on
+   * success.
+   */
+  suspend fun writeMindfulSession(start: Instant, end: Instant, sessionId: String? = null): Boolean {
     return try {
       val c = client() ?: return false
       // The mindfulness data type is only present in newer Health Connect
@@ -67,12 +71,26 @@ class HealthConnectWriter(context: Context) {
         // The public Metadata(...) constructor was made internal in favour of
         // factory methods that encode a recording method; this is a live session
         // write, so `activelyRecorded`.
-        metadata = Metadata.activelyRecorded(Device(type = Device.TYPE_PHONE)),
+        metadata = recordMetadata(sessionId),
       )
       c.insertRecords(listOf(record))
       true
     } catch (e: Exception) {
       false
+    }
+  }
+
+  private companion object {
+    const val CLIENT_RECORD_VERSION = 1L
+
+    /** A live session write; with a session id, that id and its version dedupe repeat writes. */
+    fun recordMetadata(sessionId: String?): Metadata {
+      val device = Device(type = Device.TYPE_PHONE)
+      return if (sessionId.isNullOrEmpty()) {
+        Metadata.activelyRecorded(device)
+      } else {
+        Metadata.activelyRecorded(device, sessionId, CLIENT_RECORD_VERSION)
+      }
     }
   }
 }

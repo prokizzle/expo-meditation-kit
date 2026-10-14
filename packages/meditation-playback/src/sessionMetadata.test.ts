@@ -15,4 +15,21 @@ describe('sessionMetadataFor (SAT-130)', () => {
       artist: 'BecomingOne',
     });
   });
+
+  it('hands the engine the signed session cover for the lock screen', () => {
+    expect(
+      sessionMetadataFor({ title: 'Breath', artist: 'Example', artworkUrl: 'https://signed.example.com/a.jpg' }),
+    ).toEqual({ title: 'Breath', artist: 'Example', artworkUrl: 'https://signed.example.com/a.jpg' });
+  });
+
+  it('leaves artworkUrl out when there is no loadable cover, so the engine shows the app icon', () => {
+    expect(sessionMetadataFor({ title: 'Breath', artist: 'Example', artworkUrl: undefined })).toEqual({
+      title: 'Breath',
+      artist: 'Example',
+    });
+    expect(sessionMetadataFor({ title: 'Breath', artist: 'Example', artworkUrl: 'storage://b/k.jpg' })).toEqual({
+      title: 'Breath',
+      artist: 'Example',
+    });
+  });
 });

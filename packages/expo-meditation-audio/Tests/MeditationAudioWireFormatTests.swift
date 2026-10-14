@@ -75,9 +75,67 @@ final class MeditationAudioWireFormatTests: XCTestCase {
         XCTAssertEqual(MeditationAudioWireFormat.wireState(.finished)["state"] as? String, "finished")
     }
 
-    func testWireStateErrorMapsToFailedAndIncludesMessage() {
+    func testWireStateErrorMapsToErrorAndIncludesMessage() {
         let p = MeditationAudioWireFormat.wireState(.error("oops"))
-        XCTAssertEqual(p["state"] as? String, "failed")
+        XCTAssertEqual(p["state"] as? String, "error")
         XCTAssertEqual(p["message"] as? String, "oops")
+    }
+
+    func testArtworkURLAcceptsHttpsAndFileURLs() {
+        XCTAssertEqual(
+            MeditationAudioWireFormat.artworkURL("https://example.com/cover.jpg")?.absoluteString,
+            "https://example.com/cover.jpg"
+        )
+        XCTAssertEqual(MeditationAudioWireFormat.artworkURL("file:///tmp/cover.jpg")?.isFileURL, true)
+    }
+
+    func testArtworkURLRejectsOtherSchemesAndEmptyInput() {
+        XCTAssertNil(MeditationAudioWireFormat.artworkURL("http://example.com/cover.jpg"))
+        XCTAssertNil(MeditationAudioWireFormat.artworkURL(""))
+        XCTAssertNil(MeditationAudioWireFormat.artworkURL(nil))
+    }
+
+    // MARK: - Trailing silence
+
+    func testTrailingSilencePadsASingleChunkToTheTarget() {
+        XCTAssertEqual(
+            MeditationAudioWireFormat.computeTrailingSilenceMs(audioDurationsMs: [600_000], targetDurationMs: 900_000),
+            300_000
+        )
+    }
+
+    func testNoTrailingSilenceWhenGapsCarryThePaddingOrAudioIsLonger() {
+        XCTAssertEqual(
+            MeditationAudioWireFormat.computeTrailingSilenceMs(audioDurationsMs: [600_000, 300_000], targetDurationMs: 2_000_000),
+            0
+        )
+        XCTAssertEqual(
+            MeditationAudioWireFormat.computeTrailingSilenceMs(audioDurationsMs: [600_000], targetDurationMs: 500_000),
+            0
+        )
+        XCTAssertEqual(MeditationAudioWireFormat.computeTrailingSilenceMs(audioDurationsMs: [], targetDurationMs: 5_000), 0)
+    }
+
+    // MARK: - Recovery keeps the session start
+
+    func testResumeOfTheSameChunksKeepsTheSessionStart() {
+        XCTAssertTrue(
+            MeditationAudioWireFormat.keepsSessionStart(resume: true, chunkIds: ["a", "b"], preparedChunkIds: ["a", "b"])
+        )
+    }
+
+    func testReopeningTheSameChunksWithoutResumeStartsFresh() {
+        XCTAssertFalse(
+            MeditationAudioWireFormat.keepsSessionStart(resume: false, chunkIds: ["a", "b"], preparedChunkIds: ["a", "b"])
+        )
+    }
+
+    func testResumeOfDifferentChunksStartsFresh() {
+        XCTAssertFalse(
+            MeditationAudioWireFormat.keepsSessionStart(resume: true, chunkIds: ["a", "c"], preparedChunkIds: ["a", "b"])
+        )
+        XCTAssertFalse(
+            MeditationAudioWireFormat.keepsSessionStart(resume: true, chunkIds: [], preparedChunkIds: [])
+        )
     }
 }

@@ -34,7 +34,9 @@ import { USE_SUPABASE } from '../supabase/config';
 import { parseCatalogAudioRef } from '../supabase/catalogAudio';
 import { catalogAudio } from '../supabase/catalogAudioClient';
 import { sessionMetadataFor } from './sessionMetadata';
-import { useResignOnFailure } from './useResignOnFailure';
+import { sessionArtworkUrl } from './artworkUrl';
+import { resolveChunkSpecs } from './resolveChunkSpecs';
+import { canResignAudio } from './resignOnFailure';
 import { playerStatus } from './playerStatus';
 import { parseSessionMinutes, sessionTargetMs } from './sessionLength';
 
@@ -77,13 +79,19 @@ function themeLabelFor(theme: string | undefined): string {
   return THEME_TO_LABEL[theme] ?? theme.replaceAll(/[-_]/g, ' ');
 }
 
-function mapToLesson(meditation: Meditation, targetDurationMs: number, appName: string): LessonContent {
+function mapToLesson(
+  meditation: Meditation,
+  targetDurationMs: number,
+  appName: string,
+  kind: 'talk' | undefined,
+): LessonContent {
   return {
     id: meditation.id,
     eyebrow: 'Now Playing',
     title: meditation.title,
     author: meditation.author ?? appName,
-    course: themeLabelFor(meditation.theme),
+    // A talk is named a talk wherever its meta shows (the mini player too), never 'Meditation'.
+    course: kind === 'talk' ? 'Talk' : themeLabelFor(meditation.theme),
     coverKind: coverKindFor(meditation.theme),
     mantra: meditation.mantra ?? '',
     elapsedSeconds: 0,
@@ -143,56 +151,50 @@ async function resolveChunkUrl(audioUrl: string): Promise<string> {
   }
 }
 
-function isUsableChunk(c: Chunk): boolean {
-  return typeof c.audioUrl === 'string' && c.audioUrl.length > 0;
-}
-
 async function toChunkSpecs(chunks: readonly Chunk[]): Promise<ChunkSpec[]> {
-  // Drop chunks that are missing required fields OR whose audio URL
-  // fails to resolve. Without per-chunk try/catch, a single malformed
-  // Firestore doc or a Storage path that no longer exists would reject
-  // the whole Promise.all and abort prepare() — the user would fall
-  // back to the static demo for the entire session instead of just
-  // missing that one chunk.
-  const usable = chunks.filter(isUsableChunk);
-  playbackLog('info', 'toChunkSpecs: input', { total: chunks.length, usable: usable.length });
+  playbackLog('info', 'toChunkSpecs: input', { total: chunks.length });
   // One signing call for every private catalog object; each chunk below then reads it from the
-  // signer's cache. A failure here is not fatal: each chunk retries alone and is dropped if it fails.
-  await catalogAudio.signAll(usable.map(c => c.audioUrl)).catch((err: unknown) => {
+  // signer's cache. A failure here is not fatal: each chunk signs alone, and once more on failure.
+  await catalogAudio.signAll(chunks.map(c => c.audioUrl).filter(Boolean)).catch((err: unknown) => {
     playbackLog('error', 'toChunkSpecs: batch sign failed', {
       error: err instanceof Error ? err.message : String(err),
     });
   });
-  const specs = await Promise.all(
-    usable.map(async (c): Promise<ChunkSpec | null> => {
-      try {
-        const url = await resolveChunkUrl(c.audioUrl);
-        Sentry.addBreadcrumb({
-          category: 'playback',
-          message: 'chunk:resolved',
-          data: { chunkId: c.id, order: c.order, function: c.function },
-        });
-        return {
-          id: c.id,
-          url,
-          durationMs: Math.round(c.duration * 1000),
-          function: c.function,
-        };
-      } catch (err) {
-        playbackLog('error', 'toChunkSpecs: dropped chunk', {
-          chunkId: c.id,
-          error: err instanceof Error ? err.message : String(err),
-        });
-        Sentry.captureException(err, {
-          tags: { area: 'playback', stage: 'resolve-chunk-url' },
-          // Firestore can hold an already-signed URL; never send its token to Sentry.
-          extra: { chunkId: c.id, audioUrl: redact(c.audioUrl), meditationId: c.meditationId },
-        });
-        return null;
-      }
-    }),
-  );
-  return specs.filter((s): s is ChunkSpec => s !== null);
+  // A chunk that still fails fails the whole load (visible error state), never silence.
+  return resolveChunkSpecs(chunks, {
+    resolve: async (audioUrl) => resolveChunkUrl(audioUrl),
+    forget: (audioUrls) => catalogAudio.forget(audioUrls),
+    report: (err, c) => {
+      playbackLog('error', 'toChunkSpecs: chunk failed after a retry', {
+        chunkId: c.id,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      Sentry.captureException(err, {
+        tags: { area: 'playback', stage: 'resolve-chunk-url' },
+        // Firestore can hold an already-signed URL; never send its token to Sentry.
+        extra: { chunkId: c.id, audioUrl: redact(c.audioUrl), meditationId: c.meditationId },
+      });
+    },
+    // A chunk doc with no audio becomes silence in the composed session; make that visible.
+    reportMissing: (missing) => {
+      const chunkIds = missing.map((c) => c.id);
+      playbackLog('error', 'toChunkSpecs: chunks with no audio skipped', { chunkIds });
+      Sentry.captureException(new Error(`${missing.length} chunk(s) have no audio`), {
+        tags: { area: 'playback', stage: 'chunk-missing-audio' },
+        extra: { chunkIds, meditationId: missing[0]?.meditationId },
+      });
+    },
+  });
+}
+
+/** Re-signs a session's audio after a failure: forget the cached URLs, then resolve again. */
+function resignerFor(chunks: readonly Chunk[]): (() => Promise<ChunkSpec[]>) | undefined {
+  const audio = chunks.map(c => c.audioUrl);
+  if (!canResignAudio(audio)) return undefined;
+  return () => {
+    catalogAudio.forget(audio);
+    return toChunkSpecs(chunks);
+  };
 }
 
 export default function PlayerRoute({
@@ -201,6 +203,8 @@ export default function PlayerRoute({
   defaultAmbientPath = DEFAULT_AMBIENT_PATH,
   useDetail = useMeditationDetail,
   kind,
+  findCover,
+  autoplay = true,
 }: {
   PlayerView?: ComponentType<PlayerProps>;
   appName?: string;
@@ -212,6 +216,17 @@ export default function PlayerRoute({
    * length, and the session is marked a talk, so finishing it opens no reflection.
    */
   kind?: 'talk';
+  /**
+   * The cover the app shows for this lesson (Example: a session's cover wins over the lesson's
+   * own), as a catalog ref or URL. Signed and handed to the native engine as lock-screen artwork.
+   * Without it the lesson's own cover is used; without either, the engine shows the app icon.
+   */
+  findCover?: (lessonId: string, ownAsset: string | undefined) => Promise<string | undefined>;
+  /**
+   * Start the session as soon as it is prepared (default). Reopening the player for the session
+   * already loaded keeps its play/pause state: the manager plays only after a fresh prepare.
+   */
+  autoplay?: boolean;
 }) {
   const { id, minutes } = useLocalSearchParams<{ id: string; minutes?: string }>();
   const router = useRouter();
@@ -220,6 +235,7 @@ export default function PlayerRoute({
 
   const [resolving, setResolving] = useState(true);
   const [chunkSpecs, setChunkSpecs] = useState<readonly ChunkSpec[]>([]);
+  const [artworkUrl, setArtworkUrl] = useState<string | undefined>(undefined);
 
   // Use the global navigation guard (also called by the root layout's
   // finished-listener) as the single source of truth — when the user
@@ -243,6 +259,7 @@ export default function PlayerRoute({
     playbackLog('info', 'detail effect', { id, status: detail.status });
     // Drop stale specs whenever the lesson id changes.
     setChunkSpecs([]);
+    setArtworkUrl(undefined);
     setResolving(detail.status !== 'error');
     if (detail.status !== 'ready') {
       playbackLog('info', 'detail: not ready, returning');
@@ -266,9 +283,20 @@ export default function PlayerRoute({
     let cancelled = false;
     (async () => {
       try {
-        const specs = await toChunkSpecs(sessionChunks(detail.data.meditation, detail.data.chunks));
-        playbackLog('info', 'toChunkSpecs: done', { specs: specs.length });
-        if (!cancelled) { setChunkSpecs(specs); setResolving(false); }
+        const meditation = detail.data.meditation;
+        // The cover resolves beside the chunks, so the session loads once with its artwork; it
+        // never fails and settles within ARTWORK_TIMEOUT_MS.
+        const [specs, artwork] = await Promise.all([
+          toChunkSpecs(sessionChunks(meditation, detail.data.chunks)),
+          sessionArtworkUrl({
+            lessonId: meditation.id,
+            ownAsset: meditation.coverAsset,
+            findCover,
+            signOne: (ref) => catalogAudio.signOne(ref),
+          }),
+        ]);
+        playbackLog('info', 'toChunkSpecs: done', { specs: specs.length, artwork: !!artwork });
+        if (!cancelled) { setArtworkUrl(artwork); setChunkSpecs(specs); setResolving(false); }
       } catch (err) {
         playbackLog('error', 'toChunkSpecs: threw', {
           error: err instanceof Error ? err.message : String(err),
@@ -279,7 +307,7 @@ export default function PlayerRoute({
     return () => {
       cancelled = true;
     };
-  }, [id, detail]);
+  }, [id, detail, findCover]);
 
   // Compose to the meditation's own audio length (raw seconds) so the scrubber
   // total and session length match the actual content instead of a flat
@@ -347,8 +375,8 @@ export default function PlayerRoute({
   const lesson = useMemo<LessonContent | undefined>(() => {
     if (detail.status !== 'ready') return undefined;
     if (detail.data.meditation.id !== id) return undefined;
-    return mapToLesson(detail.data.meditation, targetDurationMs, appName);
-  }, [id, detail, targetDurationMs, appName]);
+    return mapToLesson(detail.data.meditation, targetDurationMs, appName, kind);
+  }, [id, detail, targetDurationMs, appName, kind]);
 
   // A talk sets writeHealthKit: false, so it is never logged as mindful minutes (SAT-130).
   const sessionMetadata = useMemo(
@@ -360,18 +388,23 @@ export default function PlayerRoute({
             ? (detail.data.meditation.author ?? appName)
             : appName,
         kind,
+        artworkUrl,
       }),
-    [detail, appName, kind],
+    [detail, appName, kind, artworkUrl],
   );
 
-  // Ask the user for HealthKit permission the first time the Player
-  // opens. iOS only shows the system sheet on the first call per
-  // install; subsequent calls resolve with the cached status. Failure
-  // is silent — HK is opt-in and the SDK no-ops the mindful write
-  // when access is denied.
-  useEffect(() => {
-    void playbackManager.requestHealthKitAuthorization();
-  }, []);
+  // HealthKit is never requested here: the system sheet would cover the session as it starts and
+  // race its prepare. The manager asks once, after the first meditation finishes.
+
+  // Re-signs this lesson's audio after a failure (SAT-126); the manager calls it, so it works with
+  // the player closed too. Undefined when the audio is not signed per session.
+  const resign = useMemo(
+    () =>
+      detail.status === 'ready' && detail.data.meditation.id === id
+        ? resignerFor(sessionChunks(detail.data.meditation, detail.data.chunks))
+        : undefined,
+    [id, detail],
+  );
 
   // Bind the route to whatever lesson it's pointing at. The manager
   // no-ops if the SDK already has this lessonId loaded — relaunches +
@@ -392,19 +425,17 @@ export default function PlayerRoute({
       chunks: chunkSpecs,
       targetDurationMs,
       metadata: sessionMetadata,
+      // Plays once prepared; a re-bind of the loaded session (mini player) never restarts it.
+      autoplay,
+      ...(resign ? { resign } : {}),
     });
     // NB: no cleanup. Audio survives this route unmounting so the user
     // can keep listening while browsing Library / Home.
-  }, [id, lesson, chunkSpecs, targetDurationMs, sessionMetadata, kind]);
+  }, [id, lesson, chunkSpecs, targetDurationMs, sessionMetadata, kind, autoplay, resign]);
 
   // Mirror live SDK state into the UI by reading the store the manager
   // writes to.
   const playbackState = usePlaybackStore(s => s.playbackState);
-  // A signed URL can expire or be refused mid-session: re-sign once and prepare again (SAT-126).
-  const sessionAudio = detail.status === 'ready' && detail.data.meditation.id === id
-    ? sessionChunks(detail.data.meditation, detail.data.chunks)
-    : null;
-  const willResign = useResignOnFailure(id, sessionAudio, toChunkSpecs, setChunkSpecs);
   const isPlaying = usePlaybackStore(selectIsPlaying);
   const progress = usePlaybackStore(selectProgress);
   const ambientAvailable = usePlaybackStore(selectAmbientAvailable);
@@ -442,10 +473,10 @@ export default function PlayerRoute({
         hasChunks: chunkSpecs.length > 0,
         hasLesson: !!lesson,
         playbackState,
-        willResign,
       })}
       lessonId={id}
       lesson={lesson}
+      kind={kind}
       playback={playback}
       ambient={ambient}
       onClose={() => router.back()}

@@ -2,7 +2,7 @@ package expo.modules.meditationaudio
 
 /**
  * Mirrors the Swift `PlaybackState`. `wire` is the exact string sent to JS in
- * the `state` event (note: the error case serialises as `"failed"`, matching
+ * the `state` event (the error case serialises as `"error"` with its message, matching
  * MeditationAudioWireFormat.swift).
  */
 sealed class PlaybackState(val wire: String) {
@@ -12,7 +12,7 @@ sealed class PlaybackState(val wire: String) {
   object Playing : PlaybackState("playing")
   object Paused : PlaybackState("paused")
   object Finished : PlaybackState("finished")
-  data class Error(val message: String) : PlaybackState("failed")
+  data class Error(val message: String) : PlaybackState("error")
 
   val isPlaying: Boolean get() = this is Playing
   val isInteractable: Boolean get() = this is Ready || this is Playing || this is Paused

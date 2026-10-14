@@ -4,6 +4,7 @@ import type {
   SessionMetadata,
   Subscription,
   ProgressHandler,
+  NativePlaybackState,
   StateHandler,
   FinishedHandler,
 } from './types';
@@ -14,11 +15,13 @@ declare class MeditationAudioNative extends NativeModule<{
   finished: FinishedHandler;
 }> {
   prepare(chunks: ChunkSpec[], targetDurationMs: number, metadata: SessionMetadata): Promise<void>;
+  // Activates the audio session (.playback / .spokenAudio on iOS); prepare() does not.
   play(): Promise<void>;
   pause(): void;
   stop(): Promise<void>;
-  // Seek to a fraction (0..1) of the full composed session. No-op when
-  // the engine is not in an interactable state (idle / error / etc.).
+  // Seek to a fraction (0..1) of the full composed session, silence gaps
+  // included. No-op when the engine is not in an interactable state
+  // (idle / error / etc.).
   seek(progress: number): void;
   // Requests HealthKit write access for HKMindfulSession samples.
   // Returns true when the user has granted (or previously granted)
@@ -58,6 +61,7 @@ export type {
   SessionMetadata,
   Subscription,
   ProgressHandler,
+  NativePlaybackState,
   StateHandler,
   FinishedHandler,
 };

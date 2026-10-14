@@ -41,4 +41,47 @@ final class AmbientPlayerTests: XCTestCase {
         // No crash = pass.
         XCTAssertEqual(p.volume, 0.25, accuracy: 0.001)
     }
+
+    // MARK: - Audio session events
+
+    func testOutputLossAndInterruptionPauseTheBed() {
+        let p = AmbientPlayer()
+        p.handle(.outputLost)
+        XCTAssertTrue(p.isPausedBySystem)
+        let q = AmbientPlayer()
+        q.handle(.interruptionBegan)
+        XCTAssertTrue(q.isPausedBySystem)
+    }
+
+    func testInterruptionEndingWithResumeResumesTheBed() {
+        let p = AmbientPlayer()
+        p.handle(.interruptionBegan)
+        p.handle(.interruptionEnded(shouldResume: true))
+        XCTAssertFalse(p.isPausedBySystem)
+    }
+
+    func testInterruptionEndingWithoutResumeWaitsForTheMeditation() {
+        let p = AmbientPlayer()
+        p.handle(.interruptionBegan)
+        p.handle(.interruptionEnded(shouldResume: false))
+        XCTAssertTrue(p.isPausedBySystem)
+        p.resumeIfPausedBySystem()
+        XCTAssertFalse(p.isPausedBySystem)
+    }
+
+    func testResumeAfterOutputLossWaitsForTheMeditation() {
+        let p = AmbientPlayer()
+        p.handle(.outputLost)
+        p.handle(.interruptionEnded(shouldResume: true))
+        XCTAssertTrue(p.isPausedBySystem, "an unplugged headset never resumes on its own")
+        p.resumeIfPausedBySystem()
+        XCTAssertFalse(p.isPausedBySystem)
+    }
+
+    func testStopClearsTheSystemPause() {
+        let p = AmbientPlayer()
+        p.handle(.outputLost)
+        p.stop()
+        XCTAssertFalse(p.isPausedBySystem)
+    }
 }

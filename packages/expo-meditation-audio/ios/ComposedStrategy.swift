@@ -11,46 +11,91 @@ import os
 
 // MARK: - ComposedStrategy
 
-/// Playback strategy for composed meditations.
+/// Plays a composed meditation: chunks in order with silence gaps between them.
 ///
-/// Handles meditations composed of multiple audio chunks (intro, body, outro)
-/// that are played sequentially. Manages transitions between chunks and
-/// calculates overall progress across all chunks.
+/// The strategy is the session controller. It owns, for the whole meditation, the audio session
+/// claim (activated on play, released on stop, finish or error), session-level Now Playing,
+/// the remote commands and the silence keep-alive. Per-chunk engines only play audio.
+///
+/// Every position is session-relative (`SessionTimeline`), including positions inside silence
+/// gaps, whose time runs on a pausable `GapClock`. While chunk N plays, chunk N+1 is preloaded
+/// so the transition has no dead air.
 @MainActor
 final class ComposedStrategy: PlaybackStrategy {
-    // MARK: - Properties
+    // MARK: - Types
 
-    private static let logger = Logger(subsystem: "com.feelingmindful.meditation-audio", category: "ComposedStrategy")
+    /// What the playhead is on.
+    enum Cursor: Equatable {
+        /// Chunk `index`; `current` holds its engine.
+        case chunk(Int)
+        /// The silence after chunk `afterChunk`.
+        case gap(afterChunk: Int, clock: GapClock)
+        /// Chunk `index` is loading and will start at `offset`.
+        case loading(Int, offset: TimeInterval)
+    }
+
+    struct LoadedChunk {
+        let index: Int
+        let engine: AudioEngine
+    }
+
+    // MARK: - Constants
+
+    static let logger = Logger(subsystem: "com.feelingmindful.meditation-audio", category: "ComposedStrategy")
+    static let fadeOutDuration: TimeInterval = 0.5
+    static let skipInterval: TimeInterval = 15
+    /// A position this close to a chunk's end counts as its end: AVAudioPlayer may never report
+    /// finishing a play() that starts at, or within a few frames of, the end of the file.
+    static let chunkEndTolerance: TimeInterval = 0.05
+    private static let progressInterval: TimeInterval = 0.25
+    private static let nowPlayingRefreshInterval: TimeInterval = 5
+
+    // MARK: - Configuration
 
     let chunks: [Chunk]
-    private var currentChunkIndex = 0
-    private var audioEngine: AudioEngine
-    private let audioEngineFactory: () -> AudioEngine
-    private var progressTimer: Timer?
-    var chunkDurations: [TimeInterval] = []
-    private var isPrepared = false
-
-    /// Bumped by every prepare() and stop(). An awaited prepare that finds it changed was
-    /// stopped or superseded while its first chunk loaded, and must not publish `.ready`.
-    private var prepareGeneration = 0
-
-    /// Tracks when a silence gap started so progress can advance during silence.
-    private var silenceStartTime: Date?
-
-    /// Timer that triggers volume fade-out near the end of each chunk.
-    private var fadeOutTimer: Timer?
-
-    /// Duration of the fade-out at the end of each chunk (seconds).
-    private static let fadeOutDuration: TimeInterval = 0.5
-
-    /// Seconds of silence to insert between chunks. Determined client-side
-    /// based on user's preferred meditation length and total audio content.
     let silenceBetweenChunks: TimeInterval
+    /// Title for Now Playing info (lock screen, Control Center).
+    var nowPlayingTitle: String?
+    let nowPlayingArtist: String
+    let artworkURL: URL?
+    let services: PlaybackSessionServices
+    let audioEngineFactory: () -> AudioEngine
+
+    // MARK: - Session State (shared with the extensions)
+
+    private(set) var timeline: SessionTimeline
+    var cursor: Cursor = .chunk(0)
+    var current: LoadedChunk?
+    var preloaded: LoadedChunk?
+    var preloadTask: Task<Void, Never>?
+    var preloadingIndex: Int?
+    /// Warms the encrypted cache for the chunk after the preloaded one; cancelled with the session.
+    var prefetchTask: Task<Void, Never>?
+    /// The last chunk position seen by a progress tick, seek or load. A decode failure resets
+    /// AVAudioPlayer's own position to 0, so its retry resumes from here.
+    var lastChunkPosition: (index: Int, offset: TimeInterval)?
+    /// Chunks whose preload failed: the transition load is their one retry.
+    var failedPreloads: Set<Int> = []
+    /// Chunks that already used their one decode retry.
+    var retriedChunks: Set<Int> = []
+    var loadTask: Task<Void, Never>?
+    /// Bumped by every seek, stop and prepare; a load that finds it changed was superseded.
+    var loadGeneration = 0
+    /// Bumped by prepare and stop; invalidates preloads and the first-chunk load.
+    var sessionGeneration = 0
+    var gapTimer: Timer?
+    var fadeOutTimer: Timer?
+    private var progressTimer: Timer?
+    private var lastNowPlayingRefresh: TimeInterval = 0
+    /// True while the audio session, remote commands and Now Playing are held.
+    private(set) var hasBegunSession = false
+    /// Set when an interruption paused playback, so its end may resume it.
+    var resumeAfterInterruption = false
 
     // MARK: - Publishers
 
-    private let stateSubject = CurrentValueSubject<PlaybackState, Never>(.idle)
-    private let progressSubject = CurrentValueSubject<Double, Never>(0)
+    let stateSubject = CurrentValueSubject<PlaybackState, Never>(.idle)
+    let progressSubject = CurrentValueSubject<Double, Never>(0)
 
     var statePublisher: AnyPublisher<PlaybackState, Never> {
         stateSubject.eraseToAnyPublisher()
@@ -60,125 +105,123 @@ final class ComposedStrategy: PlaybackStrategy {
         progressSubject.eraseToAnyPublisher()
     }
 
-    // MARK: - PlaybackStrategy Properties
+    var state: PlaybackState { stateSubject.value }
 
-    /// Total duration of all chunks combined, including silence between them.
-    var duration: TimeInterval {
-        let audioDuration = chunkDurations.reduce(0, +)
-        let totalSilence = silenceBetweenChunks * Double(max(0, chunks.count - 1))
-        return audioDuration + totalSilence
+    // MARK: - Derived
+
+    /// Session length: chunk slots plus silence gaps. Fixed for the session (see SessionTimeline).
+    var duration: TimeInterval { timeline.total }
+
+    /// Per-chunk metadata lengths, as the timeline lays them out.
+    var chunkDurations: [TimeInterval] { timeline.slotDurations }
+
+    /// True while a chunk is loading under the playhead: nothing is audible and time is frozen.
+    var isLoadingCursor: Bool {
+        if case .loading = cursor { return true }
+        return false
     }
 
-    /// The currently playing chunk, if any.
+    /// The chunk under the playhead, if any.
     var currentChunk: Chunk? {
-        guard currentChunkIndex < chunks.count else { return nil }
-        return chunks[currentChunkIndex]
+        let index: Int
+        switch cursor {
+        case let .chunk(i), let .loading(i, _): index = i
+        case let .gap(i, _): index = i
+        }
+        return chunks.indices.contains(index) ? chunks[index] : nil
+    }
+
+    /// Session-relative playhead in seconds.
+    var sessionTime: TimeInterval {
+        switch cursor {
+        case let .chunk(i):
+            let offset = current?.index == i ? current?.engine.currentTime ?? 0 : 0
+            return timeline.time(of: .chunk(index: i, offset: offset))
+        case let .gap(i, clock):
+            return timeline.time(of: .gap(afterChunk: i, elapsed: clock.elapsed(at: services.now())))
+        case let .loading(i, offset):
+            return timeline.time(of: .chunk(index: i, offset: offset))
+        }
     }
 
     // MARK: - Initialization
 
-    /// Title for Now Playing info (lock screen, Control Center).
-    var nowPlayingTitle: String?
-
-    /// Creates a new composed playback strategy.
-    ///
     /// - Parameters:
     ///   - chunks: The audio chunks to play in sequence.
-    ///   - silenceBetweenChunks: Seconds of silence between chunks. Calculated
-    ///     client-side from the user's preferred duration and total audio content.
-    ///   - title: Optional title for Now Playing info.
-    ///   - audioEngineFactory: Factory for creating audio engines for each chunk.
+    ///   - silenceBetweenChunks: Seconds of silence between chunks, computed client-side.
+    ///   - trailingSilence: Seconds of silence after the last chunk (a padded single-chunk session).
+    ///   - title: Title for Now Playing.
+    ///   - artist: Subtitle for Now Playing.
+    ///   - artworkURL: The session cover for Now Playing; nil shows the app icon.
+    ///   - services: Session-wide services; nil uses the live ones.
+    ///   - audioEngineFactory: Creates one engine per chunk.
     init(
         chunks: [Chunk],
         silenceBetweenChunks: TimeInterval = 0,
+        trailingSilence: TimeInterval = 0,
         title: String? = nil,
+        artist: String = "",
+        artworkURL: URL? = nil,
+        services: PlaybackSessionServices? = nil,
         audioEngineFactory: @escaping () -> AudioEngine = { AVAudioEngineImpl() }
     ) {
-        // Sort chunks by order to ensure correct playback sequence
         self.chunks = chunks.sorted { $0.order < $1.order }
-        self.silenceBetweenChunks = silenceBetweenChunks
+        self.silenceBetweenChunks = max(0, silenceBetweenChunks)
         nowPlayingTitle = title
+        nowPlayingArtist = artist
+        self.artworkURL = artworkURL
+        self.services = services ?? .live()
         self.audioEngineFactory = audioEngineFactory
-        audioEngine = audioEngineFactory()
-
-        // Pre-populate chunk durations from metadata
-        chunkDurations = self.chunks.map { $0.duration }
-
-        setupEngineCallbacks()
+        timeline = SessionTimeline(
+            metadataDurations: self.chunks.map(\.duration),
+            gap: self.silenceBetweenChunks,
+            trailingSilence: trailingSilence
+        )
     }
 
+    /// Released without stop() (the module torn down by a JS reload or an OTA restart): end the
+    /// session too, or the shared audio session keeps the meditation's claim and the lock screen
+    /// keeps a dead Now Playing entry and dead remote commands. The last release may happen off
+    /// the main thread, so the work is captured into locals and run on main.
     deinit {
-        MainActor.assumeIsolated {
-            stopProgressTimer()
-        }
+        let leftovers = SessionLeftovers(
+            timers: [progressTimer, gapTimer, fadeOutTimer].compactMap { $0 },
+            tasks: [loadTask, preloadTask, prefetchTask].compactMap { $0 },
+            engines: [current?.engine, preloaded?.engine].compactMap { $0 },
+            services: hasBegunSession ? services : nil
+        )
+        runOnMain { leftovers.release() }
     }
 
-    // MARK: - Setup
-
-    private func setupEngineCallbacks() {
-        if let avEngine = audioEngine as? AVAudioEngineImpl {
-            avEngine.nowPlayingTitle = nowPlayingTitle
-            avEngine.onPlaybackFinished = { [weak self] in
-                self?.handleChunkFinished()
-            }
-            avEngine.onInterruptionBegan = { [weak self] in
-                Task { @MainActor [weak self] in
-                    guard let self, self.stateSubject.value == .playing else { return }
-                    self.stateSubject.send(.paused)
-                    self.stopProgressTimer()
-                }
-            }
-            avEngine.onInterruptionEnded = { [weak self] shouldResume in
-                Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    if shouldResume {
-                        // AudioEngine resumes the player itself, bypassing play(). An
-                        // interruption during the end-of-chunk fade would otherwise
-                        // resume at the faded volume; reset it as play() does.
-                        self.resetVolumeAndScheduleFadeOut()
-                        self.stateSubject.send(.playing)
-                        self.startProgressTimer()
-                    }
-                }
-            }
-        }
-    }
-
-    // MARK: - PlaybackStrategy Methods
+    // MARK: - PlaybackStrategy
 
     func prepare() async throws {
         guard !chunks.isEmpty else {
             stateSubject.send(.error("No chunks to play"))
             throw ComposedStrategyError.noChunks
         }
-
-        prepareGeneration += 1
-        let generation = prepareGeneration
-        seekTask?.cancel()
-        transitionTask?.cancel()
-        silenceStartTime = nil
-        awaitingNextChunk = false
+        resetSession()
+        let generation = sessionGeneration
         stateSubject.send(.loading)
-        currentChunkIndex = 0
+        // Category only: preparing must not take the audio session from other apps.
+        services.audioSession.configure()
 
-        // Load the first chunk
         do {
-            try await loadCurrentChunk()
-            // stop() during the load bumped the generation. Release the engine that load just
-            // configured and leave the stopped session idle instead of resurrecting it.
-            guard generation == prepareGeneration else {
-                audioEngine.stop()
+            let engine = try await loadEngine(index: 0, attempts: 2) { [weak self] in
+                self?.sessionGeneration == generation
+            }
+            // stop() or a newer prepare during the load: release this engine and stay quiet.
+            guard generation == sessionGeneration else {
+                engine.stop()
                 throw CancellationError()
             }
-            isPrepared = true
+            adopt(engine, index: 0)
+            cursor = .chunk(0)
             stateSubject.send(.ready)
             progressSubject.send(0)
-
-            let summary = "\(chunks.count) chunks, total duration: \(duration)s"
-            Self.logger.debug("Prepared \(summary, privacy: .public)")
+            Self.logger.debug("Prepared \(self.chunks.count, privacy: .public) chunks, total \(self.duration, privacy: .public)s")
         } catch {
-            // A superseded prepare stays quiet: stop() already published `.idle`.
-            if generation == prepareGeneration {
+            if generation == sessionGeneration, !(error is CancellationError) {
                 stateSubject.send(.error(error.localizedDescription))
             }
             throw error
@@ -186,225 +229,191 @@ final class ComposedStrategy: PlaybackStrategy {
     }
 
     func play() {
-        guard stateSubject.value.isInteractable else {
-            let state = String(describing: stateSubject.value)
-            Self.logger.warning("Cannot play in state: \(state, privacy: .public)")
-            return
-        }
+        resume()
+    }
 
-        if awaitingNextChunk {
-            // Paused during the gap between chunks: the engine still holds the chunk that
-            // already finished. Continue on to the next chunk rather than replaying it.
-            stateSubject.send(.playing)
-            startProgressTimer()
-            startTransition(after: 0)
-            return
+    /// Starts or resumes playback. Returns false when nothing will be audible: the state does
+    /// not allow playing, or the system refused the audio session (a phone call, another app's
+    /// non-mixable session). Then the state stays as it was, the gap clock does not run, and a
+    /// remote command reports failure.
+    @discardableResult
+    func resume() -> Bool {
+        guard state.isInteractable else {
+            Self.logger.warning("Cannot play in state: \(String(describing: self.state), privacy: .public)")
+            return false
         }
-
-        resetVolumeAndScheduleFadeOut()
-        audioEngine.play()
+        guard services.audioSession.activate() else {
+            Self.logger.error("Audio session refused activation; staying \(String(describing: self.state), privacy: .public)")
+            // Repeat the state so a caller that assumed playing hears that it is not.
+            stateSubject.send(state)
+            return false
+        }
+        resumeAfterInterruption = false
+        beginSessionIfNeeded()
         stateSubject.send(.playing)
+        services.keepAlive.start()
+        resumeCursor()
         startProgressTimer()
-
-        let chunkProgress = "\(currentChunkIndex + 1)/\(chunks.count)"
-        Self.logger.debug("Playing chunk \(chunkProgress, privacy: .public)")
+        publishNowPlaying()
+        return true
     }
 
     func pause() {
-        guard stateSubject.value == .playing else { return }
-
-        audioEngine.pause()
-        stateSubject.send(.paused)
-        stopProgressTimer()
-
-        let chunkIndex = currentChunkIndex
-        Self.logger.debug("Paused at chunk \(chunkIndex + 1, privacy: .public)")
-    }
-
-    /// Tracks the in-flight cross-chunk seek so a newer seek can cancel
-    /// it. Without this, rapid drags would spawn multiple concurrent
-    /// chunk-load Tasks racing on `currentChunkIndex` and `audioEngine`.
-    private var seekTask: Task<Void, Never>?
-
-    /// The silence-gap-then-load transition started when a chunk finishes. Cancelled by
-    /// seek, stop, and prepare so it cannot load or resume a chunk they have moved past.
-    private var transitionTask: Task<Void, Never>?
-
-    /// True from the moment a chunk finishes until the next chunk has loaded. A pause in
-    /// that window leaves the finished chunk in the engine, so play() must resume the
-    /// transition instead of replaying it.
-    private var awaitingNextChunk = false
-
-    func seek(to progress: Double) {
-        guard stateSubject.value.isInteractable else { return }
-        guard duration > 0 else { return }
-
-        let clampedProgress = max(0, min(progress, 1))
-        let targetTime = clampedProgress * duration
-
-        let (chunkIndex, timeInChunk) = findChunkForTime(targetTime)
-
-        if chunkIndex != currentChunkIndex {
-            seekToOtherChunk(chunkIndex: chunkIndex, timeInChunk: timeInChunk, clampedProgress: clampedProgress)
-        } else {
-            audioEngine.seek(to: timeInChunk)
-            progressSubject.send(clampedProgress)
-        }
-
-        let seekInfo = "\(Int(clampedProgress * 100))% (chunk \(chunkIndex + 1))"
-        Self.logger.debug("Seeked to \(seekInfo, privacy: .public)")
-    }
-
-    /// Cross-chunk seek path. Cancels any in-flight seek so the latest
-    /// user gesture wins — multiple racing Tasks would otherwise leave
-    /// the engine + chunk index in an inconsistent state.
-    private func seekToOtherChunk(chunkIndex: Int, timeInChunk: TimeInterval, clampedProgress: Double) {
-        seekTask?.cancel()
-        transitionTask?.cancel()
-        // The seek picks the chunk explicitly, so any half-finished gap transition is moot.
-        silenceStartTime = nil
-        awaitingNextChunk = false
-        let wasPlaying = stateSubject.value == .playing
-        stopProgressTimer()
-
-        seekTask = Task { @MainActor [weak self] in
-            guard let self = self else { return }
-            do {
-                if Task.isCancelled { return }
-                currentChunkIndex = chunkIndex
-                try await loadCurrentChunk()
-                if Task.isCancelled { return }
-                audioEngine.seek(to: timeInChunk)
-                progressSubject.send(clampedProgress)
-                // Re-check: a pause or stop while the chunk loaded must win over the
-                // state captured before the load (same guard as handleChunkFinished).
-                if wasPlaying && stateSubject.value == .playing { play() }
-            } catch {
-                if Task.isCancelled { return }
-                stateSubject.send(.error(error.localizedDescription))
-            }
-        }
+        resumeAfterInterruption = false
+        pauseInternal()
     }
 
     func stop() {
-        prepareGeneration += 1 // invalidate any prepare still awaiting its first chunk
-        seekTask?.cancel()
-        transitionTask?.cancel()
-        stopProgressTimer()
-        fadeOutTimer?.invalidate()
-        fadeOutTimer = nil
-        audioEngine.stop()
-        currentChunkIndex = 0
-        isPrepared = false
-        // A stop inside a silence gap must not leak the gap into the next session's progress.
-        silenceStartTime = nil
-        awaitingNextChunk = false
+        resetSession()
         stateSubject.send(.idle)
         progressSubject.send(0)
-
         Self.logger.debug("Stopped playback")
     }
 
-    // MARK: - Private Methods
-
-    private func loadCurrentChunk() async throws {
-        guard currentChunkIndex < chunks.count else {
-            throw ComposedStrategyError.invalidChunkIndex
-        }
-
-        let chunk = chunks[currentChunkIndex]
-
-        // Create a fresh audio engine for the new chunk. Keep the audio session: a full
-        // stop() deactivates it and lets other apps resume between chunks.
-        audioEngine.stopForTransition()
-        let engine = audioEngineFactory()
-        audioEngine = engine
-        setupEngineCallbacks()
-
-        try await engine.load(url: chunk.audioUrl)
-
-        // A seek, transition, or stop that started meanwhile has swapped in its own engine.
-        // Whichever load finishes last must not overwrite that newer chunk's state.
-        guard engine === audioEngine else {
-            engine.stopForTransition()
-            throw CancellationError()
-        }
-
-        // Update actual duration from loaded audio
-        chunkDurations[currentChunkIndex] = engine.duration
-
-        let chunkDesc = "\(currentChunkIndex + 1): \(chunk.function.rawValue)"
-        Self.logger.debug("Loaded chunk \(chunkDesc, privacy: .public)")
+    func seek(to progress: Double) {
+        guard state.isInteractable, duration > 0 else { return }
+        seek(toTime: max(0, min(progress, 1)) * duration)
     }
 
-    private func handleChunkFinished() {
-        currentChunkIndex += 1
+    /// Skips `seconds` (negative skips back) from the playhead, across chunks and gaps.
+    func skip(by seconds: TimeInterval) {
+        guard state.isInteractable, duration > 0 else { return }
+        seek(toTime: max(0, min(sessionTime + seconds, duration)))
+    }
 
-        if currentChunkIndex >= chunks.count {
-            stopProgressTimer()
-            fadeOutTimer?.invalidate()
-            fadeOutTimer = nil
-            silenceStartTime = nil
-            awaitingNextChunk = false
-            // Tear down the final chunk's engine now. Its decrypted temp file is removed only by
-            // stop()/deinit, and the playback manager keeps a finished session loaded while the
-            // reflection screen shows, so the plaintext chunk would otherwise linger on disk.
-            // A replay goes through a fresh prepare, since `finished` is terminal for reuse.
-            audioEngine.stop()
-            progressSubject.send(1.0)
-            stateSubject.send(.finished)
+    // MARK: - Shared Internals
 
-            Self.logger.debug("All chunks finished")
-        } else {
-            // Mark silence start so progress timer can interpolate during the gap
-            silenceStartTime = Date()
+    /// Pauses without clearing `resumeAfterInterruption`.
+    func pauseInternal() {
+        guard state == .playing else { return }
+        suspendCursor()
+        services.keepAlive.stop()
+        stateSubject.send(.paused)
+        stopProgressTimer()
+        publishProgress()
+        publishNowPlaying()
+    }
 
-            startTransition(after: silenceBetweenChunks)
+    func finish() {
+        Self.logger.debug("All chunks finished")
+        teardownPlayback()
+        progressSubject.send(1.0)
+        stateSubject.send(.finished)
+    }
+
+    /// A load or decode failure that survived its one retry.
+    func fail(_ error: Error) {
+        Self.logger.error("Playback failed: \(error.localizedDescription, privacy: .public)")
+        teardownPlayback()
+        stateSubject.send(.error(error.localizedDescription))
+    }
+
+    /// Records a decoded chunk length; refreshes Now Playing if that changed the total.
+    func recordMeasured(_ index: Int, duration: TimeInterval) {
+        if timeline.recordMeasured(index, duration: duration) { publishNowPlaying() }
+    }
+
+    func publishProgress() {
+        noteChunkPosition()
+        progressSubject.send(timeline.fraction(at: sessionTime))
+    }
+
+    /// Rate 0 while a chunk loads: session time is frozen then, and a rate of 1 would make the
+    /// lock-screen clock run ahead and snap back when the load lands.
+    func publishNowPlaying() {
+        guard hasBegunSession else { return }
+        lastNowPlayingRefresh = services.now()
+        services.nowPlaying.update(
+            elapsed: sessionTime,
+            duration: duration,
+            rate: state == .playing && !isLoadingCursor ? 1 : 0
+        )
+    }
+
+    private func noteChunkPosition() {
+        switch cursor {
+        case let .chunk(i):
+            guard let current, current.index == i else { return }
+            lastChunkPosition = (i, current.engine.currentTime)
+        case let .loading(i, offset):
+            lastChunkPosition = (i, offset)
+        case .gap:
+            break
         }
     }
 
-    /// Waits out `delay` of silence, then loads and plays `currentChunkIndex`.
-    ///
-    /// Leaves `awaitingNextChunk` set if the user pauses before the chunk has loaded, so a
-    /// later play() calls back in here with no delay instead of replaying the finished chunk.
-    private func startTransition(after delay: TimeInterval) {
-        awaitingNextChunk = true
-        transitionTask?.cancel()
-        transitionTask = Task { @MainActor [weak self] in
-            guard let self = self else { return }
+    // MARK: - Private
 
-            if delay > 0 {
-                try? await Task.sleep(for: .seconds(delay))
-                guard !Task.isCancelled, self.stateSubject.value == .playing else { return }
-            }
+    private func beginSessionIfNeeded() {
+        guard !hasBegunSession else { return }
+        hasBegunSession = true
+        services.audioSession.onEvent = { [weak self] in self?.handleAudioSessionEvent($0) }
+        services.remoteCommands.register(skipInterval: Self.skipInterval, handlers: remoteCommandHandlers())
+        services.nowPlaying.begin(title: nowPlayingTitle ?? "", artist: nowPlayingArtist, artworkURL: artworkURL)
+    }
 
-            self.silenceStartTime = nil
+    private func endSession() {
+        guard hasBegunSession else { return }
+        hasBegunSession = false
+        services.audioSession.onEvent = nil
+        services.remoteCommands.unregister()
+        services.nowPlaying.end()
+        services.audioSession.deactivate()
+    }
 
-            do {
-                try await self.loadCurrentChunk()
-                self.awaitingNextChunk = false
-                // A remote chunk can take a while to load; the user may have paused or
-                // stopped meanwhile. Resuming here would override that, and play() now
-                // plays the chunk that just loaded.
-                guard !Task.isCancelled, self.stateSubject.value == .playing else { return }
-                self.resetVolumeAndScheduleFadeOut()
-                self.audioEngine.play()
-            } catch {
-                // Superseded by a seek, stop, or prepare: not a playback failure.
-                if Task.isCancelled || error is CancellationError { return }
-                self.stateSubject.send(.error(error.localizedDescription))
-            }
-        }
+    /// Stops all audio and releases the session; keeps the cursor for the final state.
+    private func teardownPlayback() {
+        loadGeneration += 1
+        sessionGeneration += 1
+        cancelTasks()
+        invalidateTimers()
+        releaseEngines()
+        services.keepAlive.stop()
+        resumeAfterInterruption = false
+        endSession()
+    }
+
+    private func resetSession() {
+        teardownPlayback()
+        cursor = .chunk(0)
+        failedPreloads = []
+        retriedChunks = []
+        lastChunkPosition = nil
+    }
+
+    private func cancelTasks() {
+        loadTask?.cancel()
+        loadTask = nil
+        preloadTask?.cancel()
+        preloadTask = nil
+        preloadingIndex = nil
+        prefetchTask?.cancel()
+        prefetchTask = nil
+    }
+
+    private func releaseEngines() {
+        current?.engine.stop()
+        current = nil
+        preloaded?.engine.stop()
+        preloaded = nil
+    }
+
+    private func invalidateTimers() {
+        stopProgressTimer()
+        gapTimer?.invalidate()
+        gapTimer = nil
+        fadeOutTimer?.invalidate()
+        fadeOutTimer = nil
     }
 
     private func startProgressTimer() {
         stopProgressTimer()
-
-        progressTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
-            self?.updateProgress()
+        let timer = Timer(timeInterval: Self.progressInterval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.progressTick() }
         }
-        // Add 50% tolerance to allow CPU coalescing (40-60% energy savings)
-        progressTimer?.tolerance = 0.05
+        timer.tolerance = Self.progressInterval / 2
+        RunLoop.main.add(timer, forMode: .common)
+        progressTimer = timer
     }
 
     private func stopProgressTimer() {
@@ -412,72 +421,33 @@ final class ComposedStrategy: PlaybackStrategy {
         progressTimer = nil
     }
 
-    /// Resets volume to full and schedules a fade-out near the end of the current chunk.
-    private func resetVolumeAndScheduleFadeOut() {
-        fadeOutTimer?.invalidate()
-        fadeOutTimer = nil
-
-        // Reset volume to full immediately
-        if let avEngine = audioEngine as? AVAudioEngineImpl {
-            avEngine.setVolume(1.0)
-        }
-
-        // Guard against out-of-bounds access
-        guard currentChunkIndex < chunkDurations.count else { return }
-
-        // Schedule fade-out near the end of this chunk
-        let chunkDur = chunkDurations[currentChunkIndex]
-        let fadeStart = max(0, chunkDur - Self.fadeOutDuration)
-
-        guard fadeStart > 0 else { return }
-
-        // Measure from the playhead, not the chunk start: this also runs on resume after a
-        // pause, seek, or interruption, where part of the chunk has already played.
-        let position = audioEngine.currentTime
-        let untilFade = fadeStart - position
-        guard untilFade > 0 else {
-            // Already inside the fade window: fade over whatever audio is left.
-            let remaining = chunkDur - position
-            if remaining > 0, let avEngine = audioEngine as? AVAudioEngineImpl {
-                avEngine.fadeVolume(to: 0, duration: remaining)
-            }
-            return
-        }
-
-        fadeOutTimer = Timer.scheduledTimer(withTimeInterval: untilFade, repeats: false) { [weak self] _ in
-            guard let self else { return }
-            if let avEngine = self.audioEngine as? AVAudioEngineImpl {
-                avEngine.fadeVolume(to: 0, duration: Self.fadeOutDuration)
-            }
+    private func progressTick() {
+        guard state == .playing else { return }
+        publishProgress()
+        if services.now() - lastNowPlayingRefresh >= Self.nowPlayingRefreshInterval {
+            publishNowPlaying()
         }
     }
+}
 
-    private func updateProgress() {
-        guard duration > 0 else { return }
+/// What a released strategy still holds, ended on the main thread after it is gone.
+private struct SessionLeftovers {
+    let timers: [Timer]
+    let tasks: [Task<Void, Never>]
+    let engines: [AudioEngine]
+    /// Set only when the session (audio session claim, Now Playing, remote commands) was begun.
+    let services: PlaybackSessionServices?
 
-        // Previous chunks: all completed audio + their silence gaps
-        // currentChunkIndex is the chunk about to play (or playing)
-        let completedChunkIndex = silenceStartTime != nil ? currentChunkIndex - 1 : currentChunkIndex
-        let previousChunksAudio = chunkDurations.prefix(max(0, completedChunkIndex)).reduce(0, +)
-        let previousSilenceGaps = silenceBetweenChunks * Double(max(0, completedChunkIndex))
-
-        let currentPosition: TimeInterval
-        if let silenceStart = silenceStartTime {
-            // We're in a silence gap — interpolate using wall clock
-            let lastChunkAudio: TimeInterval
-            if completedChunkIndex >= 0, completedChunkIndex < chunkDurations.count {
-                lastChunkAudio = chunkDurations[completedChunkIndex]
-            } else {
-                lastChunkAudio = 0
-            }
-            let silenceElapsed = min(Date().timeIntervalSince(silenceStart), silenceBetweenChunks)
-            currentPosition = lastChunkAudio + silenceElapsed
-        } else {
-            // We're playing audio — use engine position
-            currentPosition = audioEngine.currentTime
-        }
-
-        let totalElapsed = previousChunksAudio + previousSilenceGaps + currentPosition
-        progressSubject.send(min(totalElapsed / duration, 1.0))
+    @MainActor
+    func release() {
+        timers.forEach { $0.invalidate() }
+        tasks.forEach { $0.cancel() }
+        engines.forEach { $0.stop() }
+        guard let services else { return }
+        services.keepAlive.stop()
+        services.audioSession.onEvent = nil
+        services.remoteCommands.unregister()
+        services.nowPlaying.end()
+        services.audioSession.deactivate()
     }
 }

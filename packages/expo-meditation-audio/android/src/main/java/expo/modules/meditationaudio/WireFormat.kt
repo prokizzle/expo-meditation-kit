@@ -20,10 +20,18 @@ object WireFormat {
     return if (gap > 0.0) gap else 0.0
   }
 
+  /**
+   * Whether a prepare keeps the loaded session's start for its mindful record: only a prepare JS
+   * marks `resume` (the re-signed recovery of a failed session) of the very same chunks. Mirrors
+   * the Swift `keepsSessionStart`.
+   */
+  fun keepsSessionStart(resume: Boolean, chunkIds: List<String>, preparedChunkIds: List<String>): Boolean =
+    resume && chunkIds.isNotEmpty() && chunkIds == preparedChunkIds
+
   /** JS payload for a state, matching the Swift `wireState` mapping. */
   fun wireState(state: PlaybackState): Map<String, Any> =
     when (state) {
-      is PlaybackState.Error -> mapOf("state" to "failed", "message" to state.message)
+      is PlaybackState.Error -> mapOf("state" to "error", "message" to state.message)
       else -> mapOf("state" to state.wire)
     }
 }

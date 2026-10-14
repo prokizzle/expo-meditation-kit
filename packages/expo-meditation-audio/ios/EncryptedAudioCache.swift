@@ -16,10 +16,13 @@ import Security
 ///
 /// Uses AES-GCM encryption with a key stored in Keychain. Downloaded audio
 /// is encrypted before saving to disk and decrypted only during playback.
-/// Files are stored with iOS file protection for additional security.
+/// Files use `.completeUntilFirstUserAuthentication`: protected at rest until the first unlock
+/// after a restart, and readable afterwards with the screen locked, which a meditation that
+/// moves to its next chunk on a locked phone needs. `.complete` made that load fail.
 ///
-/// Uses Swift actor isolation to serialize concurrent access, preventing
-/// duplicate downloads and partial-write corruption.
+/// Uses Swift actor isolation to serialize concurrent access. A download in flight is shared:
+/// a prefetch and a load of the same object (or two prefetches) wait on one download, and the
+/// atomic write prevents partial-write corruption.
 actor EncryptedAudioCache {
     // MARK: - Singleton
 
@@ -36,22 +39,34 @@ actor EncryptedAudioCache {
     private let keychainService = "com.feelingmindful.audiocache"
     private let keychainAccount = "encryption-key"
 
+    /// The protection class for cache files and their directory.
+    static let fileProtection = FileProtectionType.completeUntilFirstUserAuthentication
+
+    /// Set once the directory itself carries `fileProtection`.
+    private var directoryProtectionMigrated = false
+
+    /// Downloads in flight, by cache key.
+    private let downloads = SharedInFlightWork()
+
     /// Directory for encrypted audio cache.
     private var cacheDirectory: URL {
         let caches = fileManager.urls(for: .cachesDirectory, in: .userDomainMask).first!
         let audioCache = caches.appendingPathComponent("EncryptedAudio", isDirectory: true)
 
-        // Create directory if needed with file protection
         if !fileManager.fileExists(atPath: audioCache.path) {
             do {
                 try fileManager.createDirectory(
                     at: audioCache,
                     withIntermediateDirectories: true,
-                    attributes: [.protectionKey: FileProtectionType.complete]
+                    attributes: [.protectionKey: Self.fileProtection]
                 )
+                directoryProtectionMigrated = true
             } catch {
                 Self.logger.error("Failed to create cache directory: \(error.localizedDescription)")
             }
+        } else if !directoryProtectionMigrated {
+            // Directories created by earlier builds carry `.complete`.
+            directoryProtectionMigrated = migrateProtectionIfNeeded(at: audioCache)
         }
 
         return audioCache
@@ -59,7 +74,8 @@ actor EncryptedAudioCache {
 
     // MARK: - Initialization
 
-    private init(urlSession: URLSession = .shared) {
+    /// Internal so tests can use a stubbed URLSession; the app uses `shared`.
+    init(urlSession: URLSession = .shared) {
         self.urlSession = urlSession
     }
 
@@ -77,21 +93,17 @@ actor EncryptedAudioCache {
         // Check if already cached
         if fileManager.fileExists(atPath: encryptedPath.path) {
             Self.logger.debug("Cache hit: \(cacheKey.prefix(8), privacy: .public)...")
-            return try decryptToTemporaryFile(encryptedPath: encryptedPath)
+            migrateProtectionIfNeeded(at: encryptedPath)
+            do {
+                return try decryptToTemporaryFile(encryptedPath: encryptedPath)
+            } catch where Self.isProtectedDataUnavailable(error) {
+                // A file an earlier build wrote with `.complete` cannot be read while the phone
+                // is locked, nor migrated. Download it again under the new protection class.
+                Self.logger.warning("Cached chunk unreadable while locked; downloading again")
+            }
         }
 
-        // Download, encrypt, and cache
-        Self.logger.debug("Downloading and encrypting: \(remoteURL.lastPathComponent, privacy: .public)")
-
-        let audioData = try await downloadAudio(from: remoteURL)
-
-        // Encrypt and save
-        let encryptedData = try encrypt(audioData)
-        try encryptedData.write(to: encryptedPath, options: [.atomic, .completeFileProtection])
-
-        let originalSize = ByteCountFormatter.string(fromByteCount: Int64(audioData.count), countStyle: .file)
-        let encryptedSize = ByteCountFormatter.string(fromByteCount: Int64(encryptedData.count), countStyle: .file)
-        Self.logger.debug("Cached: \(originalSize, privacy: .public) -> \(encryptedSize, privacy: .public) encrypted")
+        try await storeEncrypted(from: remoteURL, to: encryptedPath, key: cacheKey)
 
         // Return decrypted temp file for playback
         return try decryptToTemporaryFile(encryptedPath: encryptedPath)
@@ -109,6 +121,7 @@ actor EncryptedAudioCache {
 
         // Already cached
         if fileManager.fileExists(atPath: encryptedPath.path) {
+            migrateProtectionIfNeeded(at: encryptedPath)
             Self.logger.debug("Prefetch: already cached")
             return
         }
@@ -116,14 +129,7 @@ actor EncryptedAudioCache {
         // Download and encrypt in background
         do {
             Self.logger.debug("Prefetching: \(remoteURL.lastPathComponent, privacy: .public)")
-
-            let audioData = try await downloadAudio(from: remoteURL)
-
-            let encryptedData = try encrypt(audioData)
-            try encryptedData.write(to: encryptedPath, options: [.atomic, .completeFileProtection])
-
-            let size = ByteCountFormatter.string(fromByteCount: Int64(audioData.count), countStyle: .file)
-            Self.logger.debug("Prefetch complete: \(size, privacy: .public)")
+            try await storeEncrypted(from: remoteURL, to: encryptedPath, key: cacheKey)
         } catch {
             let errMsg = error.localizedDescription
             Self.logger.error("Prefetch failed for \(remoteURL.lastPathComponent, privacy: .public): \(errMsg)")
@@ -170,6 +176,39 @@ actor EncryptedAudioCache {
         return totalSize
     }
 
+    // MARK: - File Protection
+
+    /// True when a file carrying `current` must move to `fileProtection`: only the stricter
+    /// `.complete` class, which is unreadable while the phone is locked.
+    nonisolated static func needsProtectionMigration(_ current: FileProtectionType?) -> Bool {
+        current == .complete
+    }
+
+    /// True for the read error a `.complete` file gives while the device is locked.
+    nonisolated static func isProtectedDataUnavailable(_ error: Error) -> Bool {
+        let nsError = error as NSError
+        if nsError.domain == NSCocoaErrorDomain {
+            return nsError.code == NSFileReadNoPermissionError
+        }
+        return nsError.domain == NSPOSIXErrorDomain && nsError.code == Int(EPERM)
+    }
+
+    /// Moves `url` off `.complete` onto `fileProtection`. Returns false when it could not check
+    /// or change it (for example while locked), so the caller can try again later.
+    @discardableResult
+    private func migrateProtectionIfNeeded(at url: URL) -> Bool {
+        do {
+            let current = try fileManager.attributesOfItem(atPath: url.path)[.protectionKey] as? FileProtectionType
+            guard Self.needsProtectionMigration(current) else { return true }
+            try fileManager.setAttributes([.protectionKey: Self.fileProtection], ofItemAtPath: url.path)
+            Self.logger.debug("Migrated cache file protection: \(url.lastPathComponent.prefix(8), privacy: .public)")
+            return true
+        } catch {
+            Self.logger.warning("Cache file protection migration failed: \(error.localizedDescription)")
+            return false
+        }
+    }
+
     // MARK: - Hashing
 
     /// The cache file name for `url`: SHA-256 hex of `AudioCacheKey.identity(for:)`, so a
@@ -182,6 +221,28 @@ actor EncryptedAudioCache {
     }
 
     // MARK: - Download
+
+    /// Downloads, encrypts and writes `remoteURL` to `encryptedPath`, joining a download of the
+    /// same object already in flight. Cancelling one caller (a prefetch) never cancels a download
+    /// another caller still waits on; a download every caller left is cancelled and dropped, so a
+    /// load that comes afterwards starts a fresh one rather than joining the cancelled one.
+    private func storeEncrypted(from remoteURL: URL, to encryptedPath: URL, key: String) async throws {
+        try await downloads.run(key: key) { [self] in
+            try await downloadEncryptAndWrite(from: remoteURL, to: encryptedPath)
+        }
+    }
+
+    private func downloadEncryptAndWrite(from remoteURL: URL, to encryptedPath: URL) async throws {
+        Self.logger.debug("Downloading and encrypting: \(remoteURL.lastPathComponent, privacy: .public)")
+        let audioData = try await downloadAudio(from: remoteURL)
+        try Task.checkCancellation()
+        let encryptedData = try encrypt(audioData)
+        try encryptedData.write(to: encryptedPath, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+
+        let originalSize = ByteCountFormatter.string(fromByteCount: Int64(audioData.count), countStyle: .file)
+        let encryptedSize = ByteCountFormatter.string(fromByteCount: Int64(encryptedData.count), countStyle: .file)
+        Self.logger.debug("Cached: \(originalSize, privacy: .public) -> \(encryptedSize, privacy: .public) encrypted")
+    }
 
     /// Downloads `remoteURL` and returns its bytes, throwing on a non-2xx response so an HTTP
     /// error body is never encrypted into the cache.

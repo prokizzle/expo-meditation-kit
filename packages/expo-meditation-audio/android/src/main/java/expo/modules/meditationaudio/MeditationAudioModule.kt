@@ -122,10 +122,10 @@ class MeditationAudioModule : Module(), EngineListener {
     sendEvent("progress", mapOf("fraction" to fraction))
   }
 
-  override fun onFinished(sessionStart: Instant?, writeHealthKit: Boolean) {
+  override fun onFinished(sessionStart: Instant?, writeHealthKit: Boolean, sessionId: String?) {
     sendEvent("finished", emptyMap<String, Any?>())
     if (writeHealthKit && sessionStart != null) {
-      moduleScope.launch { health?.writeMindfulSession(sessionStart, Instant.now()) }
+      moduleScope.launch { health?.writeMindfulSession(sessionStart, Instant.now(), sessionId) }
     }
   }
 
@@ -156,7 +156,7 @@ class MeditationAudioModule : Module(), EngineListener {
  * API. Input is a Serializable HashSet of permission strings.
  */
 class HealthPermissionContract :
-  AppContextActivityResultContract<HashSet<String>, Set<String>>() {
+  AppContextActivityResultContract<HashSet<String>, Set<String>> {
   private val delegate = PermissionController.createRequestPermissionResultContract()
 
   override fun createIntent(context: Context, input: HashSet<String>): Intent =

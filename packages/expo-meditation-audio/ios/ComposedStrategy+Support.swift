@@ -2,46 +2,11 @@
 //  ComposedStrategy+Support.swift
 //  FeelingMindful
 //
-//  Error types, seek helpers, and preview support for ComposedStrategy.
+//  Error types and preview support for ComposedStrategy. Session-relative seek mapping lives
+//  in SessionTimeline.
 //
 
 import Foundation
-
-// MARK: - Seek Helpers
-
-extension ComposedStrategy {
-    /// Finds which chunk contains the given absolute time, accounting for silence gaps.
-    ///
-    /// - Parameter absoluteTime: The time in seconds from the start of all chunks.
-    /// - Returns: A tuple containing the chunk index and the time within that chunk.
-    func findChunkForTime(_ absoluteTime: TimeInterval) -> (chunkIndex: Int, timeInChunk: TimeInterval) {
-        guard !chunkDurations.isEmpty else {
-            return (0, 0)
-        }
-        let totalChunks = chunkDurations.count
-        var accumulatedTime: TimeInterval = 0
-
-        for (index, chunkDuration) in chunkDurations.enumerated() {
-            // Check if target is within this chunk's audio
-            if absoluteTime < accumulatedTime + chunkDuration {
-                return (index, absoluteTime - accumulatedTime)
-            }
-            accumulatedTime += chunkDuration
-
-            // Add silence gap after this chunk (except the last)
-            if index < totalChunks - 1 {
-                if absoluteTime < accumulatedTime + silenceBetweenChunks {
-                    // Target is in the silence gap — snap to start of next chunk
-                    return (index + 1, 0)
-                }
-                accumulatedTime += silenceBetweenChunks
-            }
-        }
-
-        // If we're past the end, return the last chunk at its end
-        return (totalChunks - 1, chunkDurations.last ?? 0)
-    }
-}
 
 // MARK: - ComposedStrategyError
 

@@ -57,4 +57,78 @@ final class EncryptedAudioCacheTests: XCTestCase {
             "Keychain error: -25300"
         )
     }
+
+    // MARK: - File protection
+
+    func testCacheFilesAreReadableWhileLockedAfterFirstUnlock() {
+        XCTAssertEqual(EncryptedAudioCache.fileProtection, .completeUntilFirstUserAuthentication)
+    }
+
+    func testOnlyCompleteProtectionNeedsMigration() {
+        XCTAssertTrue(EncryptedAudioCache.needsProtectionMigration(.complete))
+        XCTAssertFalse(EncryptedAudioCache.needsProtectionMigration(.completeUntilFirstUserAuthentication))
+        XCTAssertFalse(EncryptedAudioCache.needsProtectionMigration(.none))
+        XCTAssertFalse(EncryptedAudioCache.needsProtectionMigration(nil))
+    }
+
+    func testLockedReadErrorsAreRecognised() {
+        let cocoa = NSError(domain: NSCocoaErrorDomain, code: NSFileReadNoPermissionError)
+        let posix = NSError(domain: NSPOSIXErrorDomain, code: Int(EPERM))
+        let missing = NSError(domain: NSCocoaErrorDomain, code: NSFileReadNoSuchFileError)
+        XCTAssertTrue(EncryptedAudioCache.isProtectedDataUnavailable(cocoa))
+        XCTAssertTrue(EncryptedAudioCache.isProtectedDataUnavailable(posix))
+        XCTAssertFalse(EncryptedAudioCache.isProtectedDataUnavailable(missing))
+    }
+
+    // MARK: - One download per chunk
+
+    func testConcurrentPrefetchesOfOneChunkDownloadOnce() async {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [SlowAudioProtocol.self]
+        let cache = EncryptedAudioCache(urlSession: URLSession(configuration: config))
+        let url = URL(string: "https://example.com/dedupe-\(UUID().uuidString).mp3")!
+        SlowAudioProtocol.reset()
+        async let first: Void = cache.prefetch(url)
+        async let second: Void = cache.prefetch(url)
+        _ = await (first, second)
+        XCTAssertEqual(SlowAudioProtocol.requestCount, 1)
+        await cache.invalidate(url)
+    }
+}
+
+/// Answers every request with a few bytes after a short delay, counting requests.
+final class SlowAudioProtocol: URLProtocol {
+    private static let lock = NSLock()
+    private static var count = 0
+
+    static var requestCount: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return count
+    }
+
+    static func reset() {
+        lock.lock()
+        count = 0
+        lock.unlock()
+    }
+
+    override class func canInit(with _: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        Self.lock.lock()
+        Self.count += 1
+        Self.lock.unlock()
+        let url = request.url!
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) { [weak self] in
+            guard let self else { return }
+            let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            self.client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            self.client?.urlProtocol(self, didLoad: Data(repeating: 7, count: 64))
+            self.client?.urlProtocolDidFinishLoading(self)
+        }
+    }
+
+    override func stopLoading() {}
 }

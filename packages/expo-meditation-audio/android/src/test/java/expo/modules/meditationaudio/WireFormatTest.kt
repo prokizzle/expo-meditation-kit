@@ -29,8 +29,15 @@ class WireFormatTest {
     assertEquals(mapOf("state" to "paused"), WireFormat.wireState(PlaybackState.Paused))
     assertEquals(mapOf("state" to "finished"), WireFormat.wireState(PlaybackState.Finished))
     assertEquals(
-      mapOf("state" to "failed", "message" to "boom"),
+      mapOf("state" to "error", "message" to "boom"),
       WireFormat.wireState(PlaybackState.Error("boom")),
     )
+  }
+
+  @Test fun onlyAResumeOfTheSameChunksKeepsTheSessionStart() {
+    assertEquals(true, WireFormat.keepsSessionStart(true, listOf("a", "b"), listOf("a", "b")))
+    assertEquals(false, WireFormat.keepsSessionStart(false, listOf("a", "b"), listOf("a", "b")))
+    assertEquals(false, WireFormat.keepsSessionStart(true, listOf("a", "c"), listOf("a", "b")))
+    assertEquals(false, WireFormat.keepsSessionStart(true, emptyList(), emptyList()))
   }
 }

@@ -39,7 +39,14 @@ class EncryptedAudioCache(context: Context) {
   /** Decrypted, playable local file for [remoteUrl] — downloads + encrypts into the cache on first use. */
   fun getPlayableFile(remoteUrl: String): File {
     val encrypted = ensureCached(remoteUrl)
-    return decryptToTempFile(encrypted)
+    return try {
+      decryptToTempFile(encrypted)
+    } catch (e: Exception) {
+      // A truncated or undecryptable entry would fail every later attempt the same way. Drop
+      // it so the engine's one retry downloads the chunk afresh instead of rereading it.
+      encrypted.delete()
+      throw e
+    }
   }
 
   /** Download + encrypt + cache without producing a playable file. */

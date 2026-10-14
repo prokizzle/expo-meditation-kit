@@ -14,7 +14,13 @@ final class AmbientPlayer {
     private static let logger = Logger(subsystem: "com.feelingmindful.meditation-audio", category: "AmbientPlayer")
 
     private var player: AVAudioPlayer?
+    /// The current system pause came from a lost output, which never resumes on its own.
+    private var pausedForLostOutput = false
     private let urlSession: URLSession
+
+    /// True after the system paused the bed (output lost, interruption) until something resumes
+    /// it. User pauses of the meditation never pause the bed, so only system pauses are tracked.
+    private(set) var isPausedBySystem = false
 
     /// Volume for ambient audio (0.0–1.0).
     var volume: Float = 0.25 {
@@ -51,6 +57,7 @@ final class AmbientPlayer {
             newPlayer.volume = currentVolume
             newPlayer.play()
             player = newPlayer
+            clearSystemPause()
             Self.logger.debug("Ambient playing at volume \(currentVolume)")
         } catch let playerError {
             Self.logger.error("Failed to start ambient: \(playerError.localizedDescription)")
@@ -61,6 +68,7 @@ final class AmbientPlayer {
     }
 
     func stop() {
+        clearSystemPause()
         // Capture the player being faded. Its cleanup must not touch a newer player
         // that play() starts within the fade second (now that the instance is reused).
         guard let fading = player else { return }
@@ -80,6 +88,42 @@ final class AmbientPlayer {
 
     func resume() {
         player?.play()
+    }
+
+    // MARK: - Audio session events
+
+    /// Follows the shared audio session like the meditation does. AVAudioPlayer does not pause
+    /// itself when headphones are unplugged, so without this the bed would move to the speaker
+    /// while the meditation pauses. An interruption that ends with shouldResume resumes it; an
+    /// unplugged output waits for the meditation to play again (`resumeIfPausedBySystem`).
+    func handle(_ event: AudioSessionEvent) {
+        switch event {
+        case .interruptionBegan:
+            pauseBySystem(lostOutput: false)
+        case .outputLost:
+            pauseBySystem(lostOutput: true)
+        case let .interruptionEnded(shouldResume):
+            if shouldResume, !pausedForLostOutput { resumeIfPausedBySystem() }
+        }
+    }
+
+    /// Resumes a bed the system paused. Called when the meditation starts playing again.
+    func resumeIfPausedBySystem() {
+        guard isPausedBySystem else { return }
+        clearSystemPause()
+        resume()
+    }
+
+    private func pauseBySystem(lostOutput: Bool) {
+        pause()
+        // A lost output sticks through an interruption that follows it.
+        pausedForLostOutput = (isPausedBySystem && pausedForLostOutput) || lostOutput
+        isPausedBySystem = true
+    }
+
+    private func clearSystemPause() {
+        isPausedBySystem = false
+        pausedForLostOutput = false
     }
 
     // MARK: - Cache

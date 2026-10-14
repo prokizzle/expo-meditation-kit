@@ -10,6 +10,8 @@
 //   - the user has already reflected on `nowPlaying.lessonId` (completed →
 //     submitting a reflection is the implicit completion signal we use
 //     across Home + Library + Course)
+//   - the session finished, failed beyond recovery, or was ended (idle with
+//     no saved position): see isMiniPlayerVisible, shared with Example
 
 import React, { useCallback } from 'react';
 import { useRouter } from 'expo-router';
@@ -17,7 +19,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MiniPlayer } from '../theme/primitives';
 import { usePlaybackStore } from './store';
 import { playbackManager } from './manager';
-import { selectHasHydrated, selectIsPlaying, selectNowPlaying } from './selectors';
+import {
+  selectHasHydrated,
+  selectIsPlaying,
+  selectLastProgressByLesson,
+  selectNowPlaying,
+  selectPlaybackState,
+} from './selectors';
+import { isMiniPlayerVisible, miniPlayerToggleAction } from './miniPlayer';
 import { usePlayedLessonIdsCtx } from '../firebase';
 
 // Matches the tabBarStyle.height in app/(tabs)/_layout.tsx. Kept in
@@ -33,6 +42,8 @@ export function MiniPlayerHost(): React.ReactElement | null {
   const nowPlaying = usePlaybackStore(selectNowPlaying);
   const hasHydrated = usePlaybackStore(selectHasHydrated);
   const isPlaying = usePlaybackStore(selectIsPlaying);
+  const playbackState = usePlaybackStore(selectPlaybackState);
+  const progressByLesson = usePlaybackStore(selectLastProgressByLesson);
   const played = usePlayedLessonIdsCtx();
 
   // Hoist hook calls above any early return so React's hook order stays stable.
@@ -40,16 +51,22 @@ export function MiniPlayerHost(): React.ReactElement | null {
   const onPress = useCallback(() => {
     if (lessonId) router.push(`/player/${lessonId}`);
   }, [lessonId, router]);
+  // Toggles only a session the engine holds and can play; opens the player when it holds none for
+  // this lesson (a relaunch), and does nothing while it is still loading.
   const onTogglePlay = useCallback(() => {
     if (!lessonId) return;
-    if (playbackManager.currentLesson === lessonId) {
-      void playbackManager.toggle();
-    } else {
-      router.push(`/player/${lessonId}`);
-    }
-  }, [lessonId, router]);
+    const action = miniPlayerToggleAction({
+      lessonId,
+      loadedLessonId: playbackManager.currentLesson,
+      playbackState,
+    });
+    if (action === 'toggle') void playbackManager.toggle();
+    else if (action === 'open') router.push(`/player/${lessonId}`);
+  }, [lessonId, playbackState, router]);
 
   if (!hasHydrated || !nowPlaying) return null;
+  const savedProgress = progressByLesson[nowPlaying.lessonId];
+  if (!isMiniPlayerVisible({ nowPlaying, playbackState, savedProgress })) return null;
   // Wait for the reflections subscription before deciding whether to
   // show the pill — otherwise the empty-set fallback briefly resurrects
   // a completed lesson on cold start.

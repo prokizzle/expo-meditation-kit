@@ -2,7 +2,7 @@ import { playerStatus } from './playerStatus';
 
 const base = {
   detailFailed: false, resolving: false, hasChunks: true, hasLesson: true,
-  playbackState: 'ready', willResign: false,
+  playbackState: 'ready',
 } as const;
 
 describe('playerStatus', () => {
@@ -18,8 +18,7 @@ describe('playerStatus', () => {
     expect(playerStatus({ ...base, resolving: true, hasChunks: false })).toBe('loading');
     expect(playerStatus({ ...base, playbackState: 'loading' })).toBe('loading');
   });
-  it('shows a failed session as an error, unless its audio is being signed again (SAT-126)', () => {
+  it('shows a failed session as an error (the manager reports loading while it re-signs)', () => {
     expect(playerStatus({ ...base, playbackState: 'failed' })).toBe('error');
-    expect(playerStatus({ ...base, playbackState: 'failed', willResign: true })).toBe('loading');
   });
 });

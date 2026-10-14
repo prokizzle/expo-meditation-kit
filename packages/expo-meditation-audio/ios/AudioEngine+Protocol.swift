@@ -26,12 +26,20 @@ protocol AudioEngine: AnyObject {
     /// Total duration of the loaded audio in seconds.
     var duration: TimeInterval { get }
 
+    // MARK: - Callbacks
+
+    /// Called when the loaded audio plays to its end.
+    var onPlaybackFinished: (() -> Void)? { get set }
+
+    /// Called when the audio cannot be decoded mid-playback.
+    var onPlaybackError: ((Error) -> Void)? { get set }
+
     // MARK: - Lifecycle Methods
 
     /// Loads audio from the specified URL.
     ///
-    /// Configures the audio session and prepares the content for playback.
-    /// Supports both local file URLs and remote URLs.
+    /// Supports both local file URLs and remote URLs. Never touches the audio session, remote
+    /// commands or Now Playing: ComposedStrategy owns those for the whole session.
     ///
     /// - Parameter url: The URL of the audio file to load.
     /// - Throws: An error if the audio cannot be loaded.
@@ -48,22 +56,14 @@ protocol AudioEngine: AnyObject {
     /// - Parameter time: The target position in seconds.
     func seek(to time: TimeInterval)
 
-    /// Stops playback and releases resources.
+    /// Sets the volume immediately.
+    func setVolume(_ volume: Float)
+
+    /// Fades the volume to `volume` over `duration` seconds.
+    func fadeVolume(to volume: Float, duration: TimeInterval)
+
+    /// Stops playback and releases resources, including the decrypted temp file.
     func stop()
-
-    /// Stops this engine because another engine is about to replace it mid-session.
-    ///
-    /// Releases the player like `stop()` but keeps the audio session active. Deactivating
-    /// with `.notifyOthersOnDeactivation` between chunks would tell other apps they may
-    /// resume, only for the next chunk's `load()` to take the session back.
-    func stopForTransition()
-}
-
-extension AudioEngine {
-    /// Engines without session ownership (mocks, simple backends) have nothing to keep.
-    func stopForTransition() {
-        stop()
-    }
 }
 
 // MARK: - AudioEngineError
@@ -82,6 +82,9 @@ enum AudioEngineError: LocalizedError {
     /// Failed to initialize the audio player.
     case playerInitFailed(Error)
 
+    /// The audio could not be decoded during playback.
+    case decodeFailed(Error?)
+
     /// The audio URL is invalid.
     case invalidURL
 
@@ -95,6 +98,8 @@ enum AudioEngineError: LocalizedError {
             return "File read error: \(error.localizedDescription)"
         case let .playerInitFailed(error):
             return "Player initialization failed: \(error.localizedDescription)"
+        case let .decodeFailed(error):
+            return "Audio decode failed: \(error?.localizedDescription ?? "unknown error")"
         case .invalidURL:
             return "Invalid audio URL"
         }

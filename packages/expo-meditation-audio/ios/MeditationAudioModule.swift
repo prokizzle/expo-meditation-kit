@@ -29,6 +29,12 @@ struct SessionMetadata: ExpoModulesCore.Record {
     @Field var title: String = ""
     @Field var artist: String = ""
     @Field var writeHealthKit: Bool = true
+    /// The session cover (https or file URL) for Now Playing; absent shows the app icon.
+    @Field var artworkUrl: String?
+    /// True when JS re-prepares the loaded session after a failure: keep its start.
+    @Field var resume: Bool = false
+    /// The app's clientSessionId, stamped on the mindful sample as its sync identifier.
+    @Field var sessionId: String?
 }
 
 public final class MeditationAudioModule: Module {
@@ -36,7 +42,13 @@ public final class MeditationAudioModule: Module {
     @MainActor private var cancellables = Set<AnyCancellable>()
     @MainActor private var sessionWriteHealthKit = true
     @MainActor private var sessionStartDate: Date?
+    @MainActor private var sessionId: String?
+    /// The chunk ids of the session last prepared. A prepare JS marks `resume` for the same chunks
+    /// is the re-signed recovery of that session, which keeps its start.
+    @MainActor private var preparedChunkIds: [String] = []
     @MainActor private var ambient: AmbientPlayer?
+    /// Bumped by every startAmbient and stopAmbient, so a stale fade-out release is skipped.
+    @MainActor private var ambientGeneration = 0
     @MainActor private let healthKit = HealthKitWriter()
     private static let logger = Logger(subsystem: "com.feelingmindful.meditation-audio", category: "Module")
 
@@ -44,6 +56,14 @@ public final class MeditationAudioModule: Module {
     public func definition() -> ModuleDefinition {
         Name("MeditationAudio")
         Events("progress", "state", "finished")
+
+        // A JS reload or an OTA restart tears the module down without stop(): end the session
+        // here, or the shared audio session, Now Playing and the remote commands outlive it.
+        OnDestroy {
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self.teardownForDestroy() }
+            }
+        }
 
         AsyncFunction("prepare") { (chunks: [ChunkSpec], targetDurationMs: Double, metadata: SessionMetadata) in
             try await self.handlePrepare(chunks: chunks, targetDurationMs: targetDurationMs, metadata: metadata)
@@ -102,6 +122,7 @@ public final class MeditationAudioModule: Module {
                 // at once, which cut the sound off with no fade. handleStartAmbient
                 // reuses the instance.
                 self.ambient?.stop()
+                self.releaseAmbientSessionAfterFade()
             }
         }
 
@@ -118,15 +139,37 @@ public final class MeditationAudioModule: Module {
         guard let url = URL(string: urlString) else {
             throw MeditationAudioError.invalidChunkURL(index: -1, raw: urlString)
         }
-        // AVAudioSession must be active before AVAudioPlayer.play() — when the
-        // user toggles ambient without any chunks playing yet, AudioEngine
-        // hasn't activated the session. Activating it here keeps the spike
-        // simple; production SDK should centralize session lifecycle.
-        try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
-        try AVAudioSession.sharedInstance().setActive(true)
+        // The ambient bed claims the one shared audio session (same .playback / .spokenAudio
+        // configuration as the meditation). The session is deactivated only once neither the
+        // meditation nor the ambient bed holds it.
+        ambientGeneration += 1
+        try MeditationAudioSession.shared.activate(for: .ambient)
         if ambient == nil { ambient = AmbientPlayer() }
+        // Unplugged headphones and interruptions pause the bed with the meditation.
+        MeditationAudioSession.shared.onAmbientEvent = { [weak self] event in
+            self?.ambient?.handle(event)
+        }
         ambient?.volume = Float(volume)
-        try await ambient?.play(url: url)
+        do {
+            try await ambient?.play(url: url)
+        } catch {
+            // Nothing is playing: drop the claim so a stopped meditation can release the session.
+            MeditationAudioSession.shared.release(.ambient)
+            throw error
+        }
+    }
+
+    /// Releases the ambient claim once AmbientPlayer's 1 s fade has finished, unless ambient was
+    /// started again meanwhile.
+    @MainActor
+    private func releaseAmbientSessionAfterFade() {
+        ambientGeneration += 1
+        let generation = ambientGeneration
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(1.1))
+            guard let self, self.ambientGeneration == generation else { return }
+            MeditationAudioSession.shared.release(.ambient)
+        }
     }
 
     @MainActor
@@ -136,25 +179,40 @@ public final class MeditationAudioModule: Module {
         strategy = nil
 
         sessionWriteHealthKit = metadata.writeHealthKit
-        // Fresh session — HK timer starts on the first playing state
-        // transition (see subscribePublishers), not here.
-        sessionStartDate = nil
+        sessionId = metadata.sessionId
+        // A fresh session's HK timer starts on its first playing state (see subscribePublishers).
+        // A recovery prepare (JS marks it `resume`, same chunks) keeps the start, so the mindful
+        // sample covers the whole session rather than only the part after the recovery.
+        let chunkIds = chunks.map(\.id)
+        if !MeditationAudioWireFormat.keepsSessionStart(
+            resume: metadata.resume,
+            chunkIds: chunkIds,
+            preparedChunkIds: preparedChunkIds
+        ) {
+            sessionStartDate = nil
+        }
+        preparedChunkIds = chunkIds
 
+        let audioDurationsMs = chunks.map(\.durationMs)
         let silenceMs = MeditationAudioWireFormat.computeSilenceMs(
-            audioDurationsMs: chunks.map(\.durationMs),
+            audioDurationsMs: audioDurationsMs,
+            targetDurationMs: targetDurationMs
+        )
+        // A single chunk has no gap to pad: a chosen session length becomes silence after it.
+        let trailingMs = MeditationAudioWireFormat.computeTrailingSilenceMs(
+            audioDurationsMs: audioDurationsMs,
             targetDurationMs: targetDurationMs
         )
         let domainChunks = try Self.mapChunks(chunks)
 
+        // The strategy owns session-level Now Playing (title, artist, cover); engines are plain.
         let composed = ComposedStrategy(
             chunks: domainChunks,
             silenceBetweenChunks: silenceMs / 1000,
+            trailingSilence: trailingMs / 1000,
             title: metadata.title,
-            audioEngineFactory: {
-                let engine = AVAudioEngineImpl()
-                engine.nowPlayingArtist = metadata.artist
-                return engine
-            }
+            artist: metadata.artist,
+            artworkURL: MeditationAudioWireFormat.artworkURL(metadata.artworkUrl)
         )
         strategy = composed
 
@@ -201,6 +259,8 @@ public final class MeditationAudioModule: Module {
                         if self?.sessionStartDate == nil {
                             self?.sessionStartDate = Date()
                         }
+                        // A bed the system paused (unplugged headphones) resumes with the meditation.
+                        self?.ambient?.resumeIfPausedBySystem()
                     }
                 }
                 if case .finished = newState {
@@ -224,16 +284,30 @@ public final class MeditationAudioModule: Module {
             let writeFlag = self.sessionWriteHealthKit
             let start = self.sessionStartDate
             self.sessionStartDate = nil
-            self.scheduleHealthKitWrite(writeFlag: writeFlag, start: start)
+            self.scheduleHealthKitWrite(writeFlag: writeFlag, start: start, syncId: self.sessionId)
         }
     }
 
     @MainActor
-    private func scheduleHealthKitWrite(writeFlag: Bool, start: Date?) {
+    private func teardownForDestroy() {
+        cancellables.removeAll()
+        strategy?.stop()
+        strategy = nil
+        ambientGeneration += 1
+        ambient?.stop()
+        ambient = nil
+        MeditationAudioSession.shared.onAmbientEvent = nil
+        MeditationAudioSession.shared.release(.ambient)
+    }
+
+    /// When access has not been decided yet, HealthKitWriter keeps this session and writes it
+    /// once requestHealthKitAuthorization is granted (the app asks right after a first finish).
+    @MainActor
+    private func scheduleHealthKitWrite(writeFlag: Bool, start: Date?, syncId: String?) {
         guard writeFlag, let start else { return }
         let end = Date()
         Task { @MainActor [healthKit] in
-            _ = await healthKit.writeMindfulSession(start: start, end: end)
+            _ = await healthKit.writeMindfulSession(start: start, end: end, syncId: syncId)
         }
     }
 

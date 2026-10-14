@@ -38,6 +38,6 @@ class PlaybackStateTest {
     assertEquals("playing", PlaybackState.Playing.wire)
     assertEquals("paused", PlaybackState.Paused.wire)
     assertEquals("finished", PlaybackState.Finished.wire)
-    assertEquals("failed", PlaybackState.Error("x").wire)
+    assertEquals("error", PlaybackState.Error("x").wire)
   }
 }

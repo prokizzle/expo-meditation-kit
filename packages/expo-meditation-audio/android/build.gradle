@@ -10,6 +10,10 @@ android {
     // app's android.minSdkVersion must therefore be >= 26 (set via
     // expo-build-properties in app.json). RN 0.85's default is 24.
     minSdkVersion 26
+    // expo-module-gradle-plugin's publication setup requires a versionName and fails project
+    // configuration without one ("'android.defaultConfig.versionName' is not defined").
+    versionCode 1
+    versionName '0.1.0'
   }
 }
 
