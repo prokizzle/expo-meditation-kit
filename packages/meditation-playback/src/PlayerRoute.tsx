@@ -1,4 +1,5 @@
 import { sessionChunks } from './sessionChunks';
+import { chunkedRecordedMs } from './chunkFloor';
 import * as Sentry from '@sentry/react-native';
 import { useEffect, useMemo, useState, type ComponentType } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -323,8 +324,15 @@ export default function PlayerRoute({
         ? detail.data.meditation.duration
         : detail.data.chunks.reduce((sum, c) => sum + (c.duration || 0), 0);
     if (rawSeconds <= 0) return DEFAULT_TARGET_DURATION_MS;
+    // A chunk-built Example meditation of two or more chunks is already floored at 10:00 (SAT-143,
+    // content.ts); the chunks also keep at least MIN_CHUNK_GAP_MS between them (SAT-142). A lone
+    // chunk plays no longer than its speech: Android pads only between chunks.
+    const recordedMs = chunkedRecordedMs(
+      Math.round(rawSeconds * 1000),
+      detail.data.chunks.map((c) => c.duration),
+    );
     // A chosen session length (SAT-124, Example) pads silence evenly, never below the recording.
-    return sessionTargetMs(Math.round(rawSeconds * 1000), parseSessionMinutes(sessionMinutes));
+    return sessionTargetMs(recordedMs, parseSessionMinutes(sessionMinutes));
   }, [id, detail, sessionMinutes]);
 
   // Per-meditation ambient soundscape, falling back to the app default when the
