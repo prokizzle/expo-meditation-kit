@@ -28,6 +28,15 @@ class EncryptedAudioCache(context: Context) {
   private val appContext = context.applicationContext
   private val cacheDir: File = File(appContext.cacheDir, "EncryptedAudio").apply { mkdirs() }
 
+  /**
+   * Decrypted chunks, kept apart from the encrypted entries (BOI-26). One cache is made per module
+   * instance, before its engine prepares anything, so the sweep here can only remove what an
+   * earlier process (or a module the host has already destroyed) left behind.
+   */
+  private val decryptedDir: File = DecryptedAudioFiles.directory(appContext.cacheDir).also {
+    DecryptedAudioFiles.sweep(it)
+  }
+
   companion object {
     private const val KEY_ALIAS = "com.feelingmindful.audiocache"
     private const val TRANSFORMATION = "AES/GCM/NoPadding"
@@ -113,9 +122,14 @@ class EncryptedAudioCache(context: Context) {
     val cipher = Cipher.getInstance(TRANSFORMATION)
     cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
     val plaintext = cipher.doFinal(ciphertext)
-    val tmp = File.createTempFile("audio", ".tmp", appContext.cacheDir)
-    tmp.writeBytes(plaintext)
-    tmp.deleteOnExit()
+    val tmp = DecryptedAudioFiles.newFile(decryptedDir)
+    try {
+      tmp.writeBytes(plaintext)
+    } catch (e: Exception) {
+      tmp.delete()
+      throw e
+    }
+    // The engine deletes it on re-prepare, stop and release; the sweep above covers a killed process.
     return tmp
   }
 

@@ -14,7 +14,7 @@ import os
 /// AVAudioPlayer-based implementation of AudioEngine: plays one chunk.
 ///
 /// Remote chunks go through `EncryptedAudioCache` and play from a decrypted temp file that is
-/// removed on stop. The engine owns nothing session-wide: the audio session, interruptions,
+/// removed on stop, on a failed load, on the next load and in deinit (BOI-26). The engine owns nothing session-wide: the audio session, interruptions,
 /// remote commands and Now Playing belong to ComposedStrategy, which keeps them steady across
 /// chunk transitions and silence gaps.
 final class AVAudioEngineImpl: NSObject, AudioEngine {
@@ -24,8 +24,8 @@ final class AVAudioEngineImpl: NSObject, AudioEngine {
 
     private var player: AVAudioPlayer?
 
-    /// Temporary decrypted file to clean up after playback.
-    private var currentTempFile: URL?
+    /// The decrypted file this engine plays, deleted when it is replaced or released (BOI-26).
+    private let tempFile = TempFileSlot()
 
     // MARK: - AudioEngine Properties
 
@@ -47,19 +47,22 @@ final class AVAudioEngineImpl: NSObject, AudioEngine {
     var onPlaybackError: ((Error) -> Void)?
 
     deinit {
-        player?.delegate = nil
-        player?.stop()
-        cleanupTempFile()
+        releasePlayer()
+        tempFile.release()
     }
 
     // MARK: - AudioEngine Methods
 
     func load(url: URL) async throws {
+        // A repeated load replaces what the engine held: the old player stops and its decrypted
+        // file goes before the next one is made (BOI-26).
+        releasePlayer()
+        tempFile.release()
         let localURL = try await resolveLocalURL(for: url)
         do {
             try initializePlayer(localURL: localURL)
         } catch {
-            cleanupTempFile()
+            tempFile.release()
             // A cached file that will not open as audio would fail every later load of the
             // same object; drop it so the next attempt downloads again (SAT-128).
             if !url.isFileURL {
@@ -91,11 +94,9 @@ final class AVAudioEngineImpl: NSObject, AudioEngine {
     }
 
     func stop() {
-        player?.delegate = nil
-        player?.stop()
-        player = nil
+        releasePlayer()
         // Remove the decrypted temp file at once (content protection).
-        cleanupTempFile()
+        tempFile.release()
     }
 
     // MARK: - Private
@@ -104,7 +105,7 @@ final class AVAudioEngineImpl: NSObject, AudioEngine {
         guard !url.isFileURL else { return url }
         do {
             let localURL = try await EncryptedAudioCache.shared.getPlayableURL(for: url)
-            currentTempFile = localURL
+            tempFile.replace(with: localURL)
             return localURL
         } catch {
             throw AudioEngineError.downloadFailed(error)
@@ -122,11 +123,10 @@ final class AVAudioEngineImpl: NSObject, AudioEngine {
         }
     }
 
-    private func cleanupTempFile() {
-        guard let tempFile = currentTempFile else { return }
-        try? FileManager.default.removeItem(at: tempFile)
-        currentTempFile = nil
-        Self.logger.debug("Cleaned up temp file: \(tempFile.lastPathComponent, privacy: .public)")
+    private func releasePlayer() {
+        player?.delegate = nil
+        player?.stop()
+        player = nil
     }
 }
 

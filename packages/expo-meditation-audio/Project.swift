@@ -17,6 +17,7 @@ let project = Project(
                 "ios/AudioEngine+Mock.swift",
                 "ios/AudioEngine+Protocol.swift",
                 "ios/Chunk.swift",
+                "ios/DecryptedAudioFiles.swift",
                 "ios/ComposedStrategy.swift",
                 "ios/ComposedStrategy+Loading.swift",
                 "ios/ComposedStrategy+Support.swift",

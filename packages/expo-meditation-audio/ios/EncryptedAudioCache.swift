@@ -48,6 +48,31 @@ actor EncryptedAudioCache {
     /// Downloads in flight, by cache key.
     private let downloads = SharedInFlightWork()
 
+    /// Set once this process has swept the decrypted-files directory (BOI-26).
+    private var sweptDecryptedFiles = false
+
+    /// The directory decrypted chunks are written to. The first call in a process deletes what an
+    /// earlier run left behind: no engine of this process can hold one of those files yet, since
+    /// every decrypted file comes through this actor.
+    private func decryptedDirectory() -> URL {
+        let directory = DecryptedAudioFiles.directory()
+        if !sweptDecryptedFiles {
+            sweptDecryptedFiles = true
+            let removed = DecryptedAudioFiles.sweep(directory, fileManager: fileManager)
+            if removed > 0 {
+                Self.logger.info("Removed \(removed, privacy: .public) decrypted file(s) left by an earlier run")
+            }
+        }
+        if !fileManager.fileExists(atPath: directory.path) {
+            try? fileManager.createDirectory(
+                at: directory,
+                withIntermediateDirectories: true,
+                attributes: [.protectionKey: Self.fileProtection]
+            )
+        }
+        return directory
+    }
+
     /// Directory for encrypted audio cache.
     private var cacheDirectory: URL {
         let caches = fileManager.urls(for: .cachesDirectory, in: .userDomainMask).first!
@@ -282,15 +307,15 @@ actor EncryptedAudioCache {
         let encryptedData = try Data(contentsOf: encryptedPath)
         let decryptedData = try decrypt(encryptedData)
 
-        // Write to temp file with random name (harder to find)
-        let tempURL = fileManager.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString)
-            .appendingPathExtension("tmp")
+        // Write to a random name (harder to find) in the decrypted-files directory, emptied once
+        // per process of whatever a crashed or killed run left there (BOI-26).
+        let tempURL = DecryptedAudioFiles.makeURL(in: decryptedDirectory())
 
         // Use completeUntilFirstUserAuthentication so file stays accessible
         // during background playback when screen is locked. The file is still
-        // protected at rest (after device restart until first unlock).
-        try decryptedData.write(to: tempURL, options: .completeFileProtectionUntilFirstUserAuthentication)
+        // protected at rest (after device restart until first unlock). Atomic, so a write that fails
+        // midway leaves no partial plaintext behind.
+        try decryptedData.write(to: tempURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
 
         Self.logger.debug("Decrypted to temp: \(tempURL.lastPathComponent, privacy: .public)")
 
