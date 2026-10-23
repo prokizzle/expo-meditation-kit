@@ -2,19 +2,22 @@ package expo.modules.meditationaudio
 
 /**
  * Pure timeline math for a composed session: N audio chunks separated by a
- * uniform silence gap. All times in milliseconds. Mirrors the pure parts of the
- * Swift `ComposedStrategy` (duration + `findChunkForTime`) so it is unit
- * testable without ExoPlayer.
+ * uniform silence gap, then [trailingSilenceMs] after the last chunk (a single-chunk
+ * session padded to its chosen length, which has no gap to pad; SAT-153). All times in
+ * milliseconds. Mirrors the pure parts of the Swift `ComposedStrategy` (duration +
+ * `findChunkForTime`) so it is unit testable without ExoPlayer.
  */
 class ComposedTimeline(
   val chunkDurationsMs: List<Double>,
   val silenceMs: Double,
+  val trailingSilenceMs: Double = 0.0,
 ) {
   val chunkCount: Int get() = chunkDurationsMs.size
 
-  /** Total composed duration: audio + (n − 1) silence gaps. */
+  /** Total composed duration: audio + (n − 1) silence gaps + the trailing silence. */
   val totalMs: Double =
-    chunkDurationsMs.sum() + silenceMs * maxOf(0, chunkCount - 1)
+    if (chunkCount == 0) 0.0
+    else chunkDurationsMs.sum() + silenceMs * (chunkCount - 1) + trailingSilenceMs.coerceAtLeast(0.0)
 
   /** Absolute start offset (ms) of chunk [index] in the composed timeline. */
   fun chunkStartMs(index: Int): Double {
@@ -31,7 +34,8 @@ class ComposedTimeline(
   /**
    * Resolve an absolute composed time to a chunk. If the time falls inside a
    * silence gap, snap to the START of the following chunk (timeInChunk = 0),
-   * matching iOS `findChunkForTime`. Past the end → last chunk at its end.
+   * matching iOS `findChunkForTime`. Inside the trailing silence → the last chunk at its end,
+   * in silence. Past the end → last chunk at its end.
    */
   fun findChunkForTime(absoluteMs: Double): Hit {
     if (chunkCount == 0) return Hit(0, 0.0, false)
@@ -47,6 +51,7 @@ class ComposedTimeline(
       }
     }
     val last = chunkCount - 1
+    if (remaining < trailingSilenceMs) return Hit(last, chunkDurationsMs[last], true)
     return Hit(last, chunkDurationsMs[last], false)
   }
 

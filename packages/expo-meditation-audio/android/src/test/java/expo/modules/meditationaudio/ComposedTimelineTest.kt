@@ -59,4 +59,24 @@ class ComposedTimelineTest {
     val hit = tl.findChunkForTime(60_000.0)
     assertEquals(0, hit.chunkIndex)
   }
+
+  // SAT-153: a single-chunk session padded to its target, as the Swift SessionTimeline does.
+  @Test fun trailingSilencePadsASingleChunkSession() {
+    val tl = ComposedTimeline(listOf(10_000.0), silenceMs = 0.0, trailingSilenceMs = 20_000.0)
+    assertEquals(30_000.0, tl.totalMs, 0.0)
+    val inAudio = tl.findChunkForTime(5_000.0)
+    assertEquals(0, inAudio.chunkIndex)
+    assertEquals(5_000.0, inAudio.timeInChunkMs, 0.0)
+    assertFalse(inAudio.inSilence)
+    val inTrailing = tl.findChunkForTime(15_000.0)
+    assertEquals(0, inTrailing.chunkIndex)
+    assertEquals(10_000.0, inTrailing.timeInChunkMs, 0.0)
+    assertTrue(inTrailing.inSilence)
+    assertEquals(0.5, tl.fractionFor(15_000.0), 1e-9)
+    assertEquals(15_000.0, tl.msForFraction(0.5), 1e-9)
+  }
+
+  @Test fun noChunksHaveNoTrailingSilence() {
+    assertEquals(0.0, ComposedTimeline(emptyList(), silenceMs = 0.0, trailingSilenceMs = 20_000.0).totalMs, 0.0)
+  }
 }

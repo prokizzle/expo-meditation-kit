@@ -21,6 +21,17 @@ object WireFormat {
   }
 
   /**
+   * Silence (ms) after the last chunk so a single-chunk session lasts [targetDurationMs]: with
+   * one chunk there is no gap to pad. Zero with several chunks (the gaps carry the padding) or
+   * when the audio already reaches the target. Mirrors the Swift `computeTrailingSilenceMs`.
+   */
+  fun computeTrailingSilenceMs(audioDurationsMs: List<Double>, targetDurationMs: Double): Double {
+    if (audioDurationsMs.size != 1) return 0.0
+    val pad = targetDurationMs - audioDurationsMs[0]
+    return if (pad > 0.0) pad else 0.0
+  }
+
+  /**
    * Whether a prepare keeps the loaded session's start for its mindful record: only a prepare JS
    * marks `resume` (the re-signed recovery of a failed session) of the very same chunks. Mirrors
    * the Swift `keepsSessionStart`.

@@ -17,9 +17,10 @@ export const CHUNK_SESSION_FLOOR_MS = 10 * 60_000;
 export const MIN_CHUNK_GAP_MS = 0;
 
 /**
- * The fewest chunks the floor needs. Android adds silence only between chunks
+ * The fewest chunks the floor needs. Android builds before SAT-153 add silence only between chunks
  * (`WireFormat.computeSilenceMs`), so a lone chunk ends with its speech; flooring it would promise a
- * length the player cannot play. tools/meditation-pipeline/publish.py applies the same rule.
+ * length the player cannot play. tools/meditation-pipeline/publish.py applies the same rule. Once
+ * every supported store build pads a lone chunk (`computeTrailingSilenceMs`), both can drop to 1.
  */
 export const MIN_FLOORED_CHUNKS = 2;
 

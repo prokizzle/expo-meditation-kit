@@ -21,11 +21,18 @@ object ChunkDurations {
 
   /**
    * Chunk durations read from the composed source's periods: chunk, gap, chunk, ... when the
-   * session has silence gaps, one period per chunk otherwise. An unknown period stays null; a
-   * period count that does not match the session's shape makes every chunk unknown.
+   * session has silence gaps, one period per chunk otherwise, plus one silence period at the end
+   * when it has trailing silence. An unknown period stays null; a period count that does not
+   * match the session's shape makes every chunk unknown.
    */
-  fun fromPeriods(periodDurationsMs: List<Double?>, chunkCount: Int, hasSilenceGaps: Boolean): List<Double?> {
-    val expected = if (hasSilenceGaps) maxOf(0, 2 * chunkCount - 1) else chunkCount
+  fun fromPeriods(
+    periodDurationsMs: List<Double?>,
+    chunkCount: Int,
+    hasSilenceGaps: Boolean,
+    hasTrailingSilence: Boolean = false,
+  ): List<Double?> {
+    val chunksAndGaps = if (hasSilenceGaps) maxOf(0, 2 * chunkCount - 1) else chunkCount
+    val expected = chunksAndGaps + if (hasTrailingSilence && chunkCount > 0) 1 else 0
     if (periodDurationsMs.size != expected) return List(chunkCount) { null }
     val stride = if (hasSilenceGaps) 2 else 1
     return List(chunkCount) { i -> periodDurationsMs[i * stride] }

@@ -63,4 +63,26 @@ class ChunkDurationsTest {
     assertEquals(60_400.0, tl.chunkEndMs(0), 1e-9)
     assertEquals(180_000.0, tl.totalMs, 1e-9)
   }
+
+  // SAT-153: a padded single-chunk session is chunk, trailing silence.
+  @Test fun fromPeriodsSkipsTheTrailingSilencePeriod() {
+    assertEquals(
+      listOf(60_412.0),
+      ChunkDurations.fromPeriods(listOf(60_412.0, 300_000.0), chunkCount = 1, hasSilenceGaps = false,
+        hasTrailingSilence = true),
+    )
+    assertEquals(
+      listOf<Double?>(null),
+      ChunkDurations.fromPeriods(listOf(60_412.0), chunkCount = 1, hasSilenceGaps = false, hasTrailingSilence = true),
+    )
+  }
+
+  @Test fun measuredSingleChunkIsPaddedToTheTarget() {
+    // Declared 60 s (rounded); the file is really 60.4 s. Target 10 min.
+    val real = ChunkDurations.resolve(listOf(60_000.0), listOf(60_400.0))
+    val trailing = WireFormat.computeTrailingSilenceMs(real, 600_000.0)
+    val tl = ComposedTimeline(real, WireFormat.computeSilenceMs(real, 600_000.0), trailing)
+    assertEquals(539_600.0, trailing, 1e-9)
+    assertEquals(600_000.0, tl.totalMs, 1e-9)
+  }
 }

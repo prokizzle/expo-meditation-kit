@@ -220,7 +220,10 @@ class MeditationPlaybackEngine(
         if (generation != prepareGeneration.get()) return@launch
         val durations = ChunkDurations.resolve(chunks.map { it.durationMs }, measured)
         val silenceMs = WireFormat.computeSilenceMs(durations, targetDurationMs)
-        val tl = ComposedTimeline(durations, silenceMs)
+        // A single chunk has no gap to pad: a chosen session length becomes silence after it,
+        // as on iOS (SAT-153).
+        val trailingMs = WireFormat.computeTrailingSilenceMs(durations, targetDurationMs)
+        val tl = ComposedTimeline(durations, silenceMs, trailingMs)
 
         // Now that the new set is decrypted, drop the previous session's temps.
         val previousTemps = tempFiles
@@ -231,7 +234,7 @@ class MeditationPlaybackEngine(
 
         timeline = tl
         val p = ensurePlayer()
-        p.setMediaSource(buildSource(files, durations, silenceMs, sessionMediaItem(metadata)))
+        p.setMediaSource(buildSource(files, durations, silenceMs, trailingMs, sessionMediaItem(metadata)))
         p.playWhenReady = false
         p.prepare()
         // STATE_READY (or an error) settles onPrepared via the player listener.
@@ -368,6 +371,7 @@ class MeditationPlaybackEngine(
     files: List<File>,
     durationsMs: List<Double>,
     silenceMs: Double,
+    trailingSilenceMs: Double,
     sessionItem: MediaItem,
   ): ConcatenatingMediaSource2 {
     val builder = ConcatenatingMediaSource2.Builder().setMediaItem(sessionItem)
@@ -378,6 +382,12 @@ class MeditationPlaybackEngine(
       if (i < files.size - 1 && silenceMs > 0.0) {
         builder.add(SilenceMediaSource((silenceMs * 1000).toLong()), silenceMs.toLong().coerceAtLeast(1L))
       }
+    }
+    if (files.isNotEmpty() && trailingSilenceMs > 0.0) {
+      builder.add(
+        SilenceMediaSource((trailingSilenceMs * 1000).toLong()),
+        trailingSilenceMs.toLong().coerceAtLeast(1L),
+      )
     }
     return builder.build()
   }
@@ -420,9 +430,11 @@ class MeditationPlaybackEngine(
       val us = playerTimeline.getPeriod(i, period).durationUs
       if (us == C.TIME_UNSET || us <= 0L) null else us / US_PER_MS
     }
-    val fromPlayer = ChunkDurations.fromPeriods(periodDurationsMs, tl.chunkCount, tl.silenceMs > 0.0)
+    val fromPlayer = ChunkDurations.fromPeriods(
+      periodDurationsMs, tl.chunkCount, tl.silenceMs > 0.0, tl.trailingSilenceMs > 0.0,
+    )
     val synced = ChunkDurations.resolve(tl.chunkDurationsMs, fromPlayer)
-    if (synced != tl.chunkDurationsMs) timeline = ComposedTimeline(synced, tl.silenceMs)
+    if (synced != tl.chunkDurationsMs) timeline = ComposedTimeline(synced, tl.silenceMs, tl.trailingSilenceMs)
   }
 
   /** Resolves a chunk URL to a local file, recording decrypted temp files in [temps]. */
