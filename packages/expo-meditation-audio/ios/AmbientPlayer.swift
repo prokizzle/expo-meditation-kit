@@ -22,6 +22,9 @@ final class AmbientPlayer {
     /// it. User pauses of the meditation never pause the bed, so only system pauses are tracked.
     private(set) var isPausedBySystem = false
 
+    /// Whether the bed is audible right now.
+    var isPlaying: Bool { player?.isPlaying ?? false }
+
     /// Volume for ambient audio (0.0–1.0).
     var volume: Float = 0.25 {
         didSet { player?.volume = volume }
@@ -43,6 +46,8 @@ final class AmbientPlayer {
     /// Throws when the download or player fails, so the module rejects `startAmbient` and the
     /// JS layer does not report ambient as on while nothing is playing.
     func play(url: URL) async throws {
+        // A new bed starts with no system pause; one that arrives during the download still holds it.
+        clearSystemPause()
         do {
             let localURL = try await cachedFile(for: url)
             // Stop any previous player before swapping in a new one — without this,
@@ -55,9 +60,8 @@ final class AmbientPlayer {
             newPlayer.numberOfLoops = -1
             let currentVolume = volume
             newPlayer.volume = currentVolume
-            newPlayer.play()
+            if !isPausedBySystem { newPlayer.play() }
             player = newPlayer
-            clearSystemPause()
             Self.logger.debug("Ambient playing at volume \(currentVolume)")
         } catch let playerError {
             Self.logger.error("Failed to start ambient: \(playerError.localizedDescription)")

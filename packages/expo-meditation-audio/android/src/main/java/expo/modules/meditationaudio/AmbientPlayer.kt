@@ -26,7 +26,8 @@ import kotlinx.coroutines.withContext
  * Looping ambient soundscape mixed under the meditation. Mirrors iOS
  * `AmbientPlayer`: infinite loop, default volume 0.25, 1.0 s fade-out on stop,
  * `file://` passthrough, plain (unencrypted) file cache for remote URLs. It does
- * NOT take audio focus — it layers beneath the focus-owning main engine.
+ * NOT take audio focus — it layers beneath the focus-owning main engine, and follows that engine's
+ * interruptions instead (`handle`, SAT-145): it pauses on a lost focus or an unplugged output.
  *
  * All ExoPlayer access is confined to the main thread (ExoPlayer's app thread).
  */
@@ -35,6 +36,8 @@ class AmbientPlayer(context: Context) {
   private val main = Handler(Looper.getMainLooper())
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
   private var player: ExoPlayer? = null
+  /** System pauses of the bed, tracked as iOS does (SAT-145). Main thread only. */
+  private val interruptions = AmbientInterruptions()
   // Settles the current play() once its player reports READY or an error. Main thread only.
   private var pendingStart: ((Throwable?) -> Unit)? = null
   // Atomic: play() and release() bump it on the caller's thread (the module's
@@ -61,6 +64,7 @@ class AmbientPlayer(context: Context) {
     val settled = AtomicBoolean(false)
     val settle = { error: Throwable? -> if (settled.compareAndSet(false, true)) onResult(error) }
     scope.launch {
+      interruptions.clear()
       releaseInternal() // stop any current ambient immediately (main thread)
       // Download/cache off the main thread — HttpURLConnection on the main looper
       // throws NetworkOnMainThreadException.
@@ -81,6 +85,9 @@ class AmbientPlayer(context: Context) {
             .build(),
           /* handleAudioFocus = */ false,
         )
+        // The bed holds no focus, so it hears an unplug only through its own noisy handling: with
+        // the voice already paused, the voice's player reports nothing (review of #1223).
+        .setHandleAudioBecomingNoisy(true)
         .build()
       p.repeatMode = Player.REPEAT_MODE_ONE
       p.volume = volume
@@ -95,6 +102,12 @@ class AmbientPlayer(context: Context) {
           }
         }
 
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+          // ExoPlayer has already paused the bed; record it, so the meditation playing resumes it.
+          AudioInterruption.ofPlayWhenReadyChange(playWhenReady, reason)
+            ?.let { if (player === p) apply(interruptions.handle(it)) }
+        }
+
         override fun onPlayerError(error: PlaybackException) {
           if (pendingStart === settle) pendingStart = null
           settle(error)
@@ -105,7 +118,8 @@ class AmbientPlayer(context: Context) {
       })
       pendingStart = settle
       p.prepare()
-      p.playWhenReady = true
+      // An interruption during the download paused nothing; it still holds the bed.
+      p.playWhenReady = interruptions.startsPlaying
       player = p
     }.invokeOnCompletion { cause ->
       // Cancelled by release() before or during the body: still settle, never hang JS. A normal
@@ -121,6 +135,7 @@ class AmbientPlayer(context: Context) {
       // player is null; without the bump the in-flight start passes its token check
       // and begins playback after the user stopped ambient.
       val token = fadeToken.incrementAndGet()
+      interruptions.clear()
       val p = player ?: return@post
       val start = p.volume
       val steps = 10
@@ -135,6 +150,20 @@ class AmbientPlayer(context: Context) {
 
   fun pause() = main.post { player?.pause() }.let {}
   fun resume() = main.post { player?.play() }.let {}
+
+  /** Follows the meditation's interruptions (SAT-145), as iOS `AmbientPlayer.handle` does. */
+  fun handle(event: AudioInterruption) = main.post { apply(interruptions.handle(event)) }.let {}
+
+  /** Resumes a bed the system paused. Called when the meditation starts playing again. */
+  fun resumeIfPausedBySystem() = main.post { apply(interruptions.onMainPlaying()) }.let {}
+
+  private fun apply(action: BedAction) {
+    when (action) {
+      BedAction.PAUSE -> player?.pause()
+      BedAction.RESUME -> player?.play()
+      BedAction.NONE -> Unit
+    }
+  }
 
   fun release() {
     fadeToken.incrementAndGet()

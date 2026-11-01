@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 @testable import MeditationAudioKit
 
@@ -84,4 +85,55 @@ final class AmbientPlayerTests: XCTestCase {
         p.stop()
         XCTAssertFalse(p.isPausedBySystem)
     }
+
+    // Review of #1223: an unplug while the bed is still downloading paused no player. The bed then
+    // started on the speaker while the meditation stayed paused.
+    func testAnUnplugDuringTheDownloadKeepsTheBedPaused() async throws {
+        DelayedWavProtocol.body = try Self.silentWav()
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [DelayedWavProtocol.self]
+        let p = AmbientPlayer(urlSession: URLSession(configuration: config))
+        let url = URL(string: "https://ambient.test/bed-\(UUID().uuidString).wav")!
+        async let started: Void = p.play(url: url)
+        try await Task.sleep(nanoseconds: 100_000_000)
+        p.handle(.outputLost)
+        try await started
+        XCTAssertTrue(p.isPausedBySystem)
+        XCTAssertFalse(p.isPlaying)
+        p.resumeIfPausedBySystem()
+        XCTAssertFalse(p.isPausedBySystem)
+        p.stop()
+    }
+
+    private static func silentWav() throws -> Data {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("silence-\(UUID().uuidString).wav")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let format = AVAudioFormat(standardFormatWithSampleRate: 8000, channels: 1)!
+        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4000)!
+        buffer.frameLength = 4000
+        do {
+            let out = try AVAudioFile(forWriting: file, settings: format.settings)
+            try out.write(from: buffer)
+        }
+        return try Data(contentsOf: file)
+    }
+}
+
+/// Serves `body` for any request after a delay, so a test can act while play() awaits the download.
+final class DelayedWavProtocol: URLProtocol {
+    nonisolated(unsafe) static var body = Data()
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.4) { [self] in
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Self.body)
+            client?.urlProtocolDidFinishLoading(self)
+        }
+    }
+
+    override func stopLoading() {}
 }

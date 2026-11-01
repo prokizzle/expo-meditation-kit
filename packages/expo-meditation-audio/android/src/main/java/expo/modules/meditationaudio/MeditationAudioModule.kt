@@ -116,6 +116,12 @@ class MeditationAudioModule : Module(), EngineListener {
 
   override fun onState(state: PlaybackState) {
     sendEvent("state", WireFormat.wireState(state))
+    // A bed the system paused comes back when the meditation plays again (iOS parity).
+    if (state.isPlaying) ambient?.resumeIfPausedBySystem()
+  }
+
+  override fun onInterruption(event: AudioInterruption) {
+    ambient?.handle(event)
   }
 
   override fun onProgress(fraction: Double) {

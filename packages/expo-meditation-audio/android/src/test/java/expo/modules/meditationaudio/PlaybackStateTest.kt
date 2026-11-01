@@ -31,6 +31,25 @@ class PlaybackStateTest {
     assertFalse(PlaybackState.Paused.needsPreparation)
   }
 
+  @Test fun aPlayingMeditationReportsAPauseOnceItWillNotPlayWhenReady() {
+    assertTrue(PlaybackState.Playing.reportsPause(playWhenReady = false, ended = false))
+  }
+
+  @Test fun aSuppressionOrStallIsNotAPause() {
+    // A transient focus loss or a rebuffer stops playback but keeps playWhenReady (SAT-145).
+    assertFalse(PlaybackState.Playing.reportsPause(playWhenReady = true, ended = false))
+  }
+
+  @Test fun anEndIsNotAPause() {
+    assertFalse(PlaybackState.Playing.reportsPause(playWhenReady = false, ended = true))
+  }
+
+  @Test fun onlyAPlayingMeditationCanReportAPause() {
+    assertFalse(PlaybackState.Paused.reportsPause(playWhenReady = false, ended = false))
+    assertFalse(PlaybackState.Ready.reportsPause(playWhenReady = false, ended = false))
+    assertFalse(PlaybackState.Finished.reportsPause(playWhenReady = false, ended = false))
+  }
+
   @Test fun wireStringsMatchContract() {
     assertEquals("idle", PlaybackState.Idle.wire)
     assertEquals("loading", PlaybackState.Loading.wire)

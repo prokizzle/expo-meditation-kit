@@ -39,6 +39,9 @@ interface EngineListener {
   fun onState(state: PlaybackState)
   fun onProgress(fraction: Double)
   fun onFinished(sessionStart: Instant?, writeHealthKit: Boolean, sessionId: String?)
+
+  /** The player was interrupted by the system, or that ended (SAT-145): the ambient bed follows. */
+  fun onInterruption(event: AudioInterruption) {}
 }
 
 /**
@@ -472,20 +475,33 @@ class MeditationPlaybackEngine(
       }
     }
 
+    // ExoPlayer pauses itself on a lost focus or unplugged headphones. The ambient bed takes no focus,
+    // so it hears of these only here (SAT-145). A user's own pause or play is not an interruption.
+    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+      // A pause during a suppression fires no isPlaying change: playback had already stopped.
+      // Report it here, or the state stays Playing and the next play emits nothing, so a bed
+      // the system paused never resumes.
+      reportPauseIfStopped()
+      AudioInterruption.ofPlayWhenReadyChange(playWhenReady, reason)?.let(listener::onInterruption)
+    }
+
+    // A transient focus loss (a call, a navigation prompt) keeps playWhenReady and suppresses playback.
+    override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
+      when (playbackSuppressionReason) {
+        Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS ->
+          listener.onInterruption(AudioInterruption.Began)
+        Player.PLAYBACK_SUPPRESSION_REASON_NONE ->
+          listener.onInterruption(AudioInterruption.Ended(shouldResume = player?.playWhenReady == true))
+      }
+    }
+
     override fun onIsPlayingChanged(isPlaying: Boolean) {
-      val p = player
       if (isPlaying) {
         if (sessionStart == null) sessionStart = Instant.now()
         setState(PlaybackState.Playing)
         startProgress()
-      } else if (
-        state == PlaybackState.Playing &&
-        p?.playbackState != Player.STATE_ENDED &&
-        p?.playWhenReady == false
-      ) {
-        // Real user pause — not an end, not a transient buffering stall.
-        setState(PlaybackState.Paused)
-        stopProgress()
+      } else {
+        reportPauseIfStopped()
       }
     }
 
@@ -553,6 +569,15 @@ class MeditationPlaybackEngine(
         onPrepared?.invoke(t)
         onPrepared = null
       }
+    }
+  }
+
+  /** Real pause: not an end, not a transient buffering stall or suppression. */
+  private fun reportPauseIfStopped() {
+    val p = player ?: return
+    if (state.reportsPause(p.playWhenReady, ended = p.playbackState == Player.STATE_ENDED)) {
+      setState(PlaybackState.Paused)
+      stopProgress()
     }
   }
 
