@@ -54,3 +54,25 @@ describe('PlayerRoute session length (SAT-144)', () => {
     expect(route).toMatch(/\.\.\.sessionMinutesField\(chosenMinutes\),\s*\},\s*chunks: chunkSpecs,/);
   });
 });
+
+describe('PlayerRoute closing bell (SAT-146) and minimum gap (SAT-142)', () => {
+  it('ends the loaded chunks with the bell, and its re-signer keeps it', () => {
+    expect(route).toMatch(/sessionBell\(kind, findClosingBell, playbackManager\.loadedChunks\(meditation\.id\)\),/);
+    expect(route).toMatch(/setChunkSpecs\(withClosingBell\(specs, bell\)\);/);
+    expect(route).toMatch(/withBell\(resignerFor\(sessionChunks\(detail\.data\.meditation, detail\.data\.chunks\)\), closingBell\)/);
+  });
+
+  it('counts the bell and the catalog\'s minimum gap in the session length', () => {
+    expect(route).toMatch(/closingBell \? \[\.\.\.spoken, closingBell\.durationMs \/ 1000\] : spoken,\s*CHUNK_MIN_GAP_MS,/);
+  });
+
+  it('keeps the bell\'s room from two spoken chunks, bell on or off, the length the row shows (review of #1225)', () => {
+    expect(route).toMatch(/spoken\.length >= MIN_FLOORED_CHUNKS\s*\?\s*chunkedRecordedMs\(recorded, spoken, CHUNK_MIN_GAP_MS, CHUNK_BELL_RESERVE_MS\)/);
+    const content = readFileSync(path.join(__dirname, '../supabase/content.ts'), 'utf8');
+    expect(content).toMatch(/flooredMeditation\(m, CHUNK_SESSION_FLOOR_MS, durations\.get\(m\.id\) \?\? \[\], CHUNK_MIN_GAP_MS, CHUNK_BELL_RESERVE_MS\)/);
+  });
+
+  it('offers a length control by the spoken chunks only', () => {
+    expect(route).toMatch(/chunkCount: spokenChunkCount\(chunkSpecs\),/);
+  });
+});

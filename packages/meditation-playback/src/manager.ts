@@ -584,6 +584,21 @@ class PlaybackManager {
     MeditationAudio.pause();
   }
 
+  /**
+   * The chunks of `lessonId`'s session when the engine holds it in progress, as loadSession would
+   * reuse it; otherwise undefined. A reopen reads its composition from here, bell included, so a
+   * setting changed since never shows a length the audio does not have (review of #1225).
+   */
+  loadedChunks(lessonId: string): readonly ChunkSpec[] | undefined {
+    const reusable = isLoadedSessionReusable(
+      this.currentLessonId,
+      lessonId,
+      usePlaybackStore.getState().playbackState,
+      this.inFlightLessonId,
+    );
+    return reusable ? this.currentLoad?.chunks : undefined;
+  }
+
   async stop(): Promise<void> {
     // Invalidate every pending loadSession, including one still awaiting hydration: they all
     // compare against loadGeneration before claiming the lesson or finishing prepare.

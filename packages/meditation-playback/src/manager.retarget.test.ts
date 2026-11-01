@@ -161,3 +161,13 @@ test('a stop during the re-prepare leaves the engine stopped', async () => {
   expect(MeditationAudio.play).toHaveBeenCalledTimes(1);
   expect(mockState.playbackState).toBe('idle');
 });
+
+test('names the chunks of the session in progress, so a reopen keeps its composition (review of #1225)', async () => {
+  expect(playbackManager.loadedChunks('med-a')).toBeUndefined();
+  await load();
+  mockStateCb?.({ state: 'playing' });
+  expect(playbackManager.loadedChunks('med-a')).toEqual(CHUNKS);
+  expect(playbackManager.loadedChunks('med-b')).toBeUndefined();
+  await playbackManager.stop();
+  expect(playbackManager.loadedChunks('med-a')).toBeUndefined();
+});

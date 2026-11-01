@@ -32,12 +32,13 @@ import {
   releaseReflectionNavigation,
 } from '../navigation/reflectionGuard';
 import type { CoverKind } from '../theme/tokens';
-import { USE_SUPABASE } from '../supabase/config';
+import { CHUNK_BELL_RESERVE_MS, CHUNK_MIN_GAP_MS, USE_SUPABASE } from '../supabase/config';
 import { parseCatalogAudioRef } from '../supabase/catalogAudio';
 import { catalogAudio } from '../supabase/catalogAudioClient';
 import { sessionMetadataFor } from './sessionMetadata';
 import { sessionArtworkUrl } from './artworkUrl';
 import { resolveChunkSpecs } from './resolveChunkSpecs';
+import { sessionBell, spokenChunkCount, withClosingBell, type ClosingBell } from './closingBell';
 import { canResignAudio } from './resignOnFailure';
 import { playerStatus } from './playerStatus';
 import { parseSessionMinutes, sessionMinutesOnOpen, sessionTargetMs } from './sessionLength';
@@ -199,6 +200,14 @@ function resignerFor(chunks: readonly Chunk[]): (() => Promise<ChunkSpec[]>) | u
   };
 }
 
+/** A re-signer whose session still ends with its bell (SAT-146). */
+function withBell(
+  resign: (() => Promise<ChunkSpec[]>) | undefined,
+  bell: ClosingBell | null,
+): (() => Promise<ChunkSpec[]>) | undefined {
+  return resign && (async () => withClosingBell(await resign(), bell));
+}
+
 /** The snapshot's chosen length (SAT-144): only a chosen one, so as recorded leaves it unset. */
 function sessionMinutesField(minutes: number | null): { sessionMinutes?: number } {
   return minutes === null ? {} : { sessionMinutes: minutes };
@@ -235,6 +244,7 @@ export default function PlayerRoute({
   findCover,
   autoplay = true,
   adjustableLength = false,
+  findClosingBell,
 }: {
   PlayerView?: ComponentType<PlayerProps>;
   appName?: string;
@@ -262,6 +272,11 @@ export default function PlayerRoute({
    * Example). A change re-prepares the loaded session at the new length (retargetSession).
    */
   adjustableLength?: boolean;
+  /**
+   * The closing bell to ring after the last spoken chunk (SAT-146, Example), read as each session
+   * loads; null for none. Never asked for a talk. Without it (BecomingOne) no bell rings.
+   */
+  findClosingBell?: () => Promise<ClosingBell | null>;
 }) {
   const { id, minutes } = useLocalSearchParams<{ id: string; minutes?: string }>();
   const router = useRouter();
@@ -281,6 +296,8 @@ export default function PlayerRoute({
 
   const [resolving, setResolving] = useState(true);
   const [chunkSpecs, setChunkSpecs] = useState<readonly ChunkSpec[]>([]);
+  // The bell the loaded chunks end with (SAT-146): its length counts toward the session's.
+  const [closingBell, setClosingBell] = useState<ClosingBell | null>(null);
   const [artworkUrl, setArtworkUrl] = useState<string | undefined>(undefined);
 
   // Use the global navigation guard (also called by the root layout's
@@ -305,6 +322,7 @@ export default function PlayerRoute({
     playbackLog('info', 'detail effect', { id, status: detail.status });
     // Drop stale specs whenever the lesson id changes.
     setChunkSpecs([]);
+    setClosingBell(null);
     setArtworkUrl(undefined);
     setResolving(detail.status !== 'error');
     if (detail.status !== 'ready') {
@@ -332,7 +350,7 @@ export default function PlayerRoute({
         const meditation = detail.data.meditation;
         // The cover resolves beside the chunks, so the session loads once with its artwork; it
         // never fails and settles within ARTWORK_TIMEOUT_MS.
-        const [specs, artwork] = await Promise.all([
+        const [specs, artwork, bell] = await Promise.all([
           toChunkSpecs(sessionChunks(meditation, detail.data.chunks)),
           sessionArtworkUrl({
             lessonId: meditation.id,
@@ -340,9 +358,16 @@ export default function PlayerRoute({
             findCover,
             signOne: (ref) => catalogAudio.signOne(ref),
           }),
+          // A reopen keeps the bell the session loaded with, whatever the setting says now.
+          sessionBell(kind, findClosingBell, playbackManager.loadedChunks(meditation.id)),
         ]);
         playbackLog('info', 'toChunkSpecs: done', { specs: specs.length, artwork: !!artwork });
-        if (!cancelled) { setArtworkUrl(artwork); setChunkSpecs(specs); setResolving(false); }
+        if (!cancelled) {
+          setArtworkUrl(artwork);
+          setClosingBell(specs.length > 0 ? bell : null);
+          setChunkSpecs(withClosingBell(specs, bell));
+          setResolving(false);
+        }
       } catch (err) {
         playbackLog('error', 'toChunkSpecs: threw', {
           error: err instanceof Error ? err.message : String(err),
@@ -353,7 +378,7 @@ export default function PlayerRoute({
     return () => {
       cancelled = true;
     };
-  }, [id, detail, findCover]);
+  }, [id, detail, findCover, kind, findClosingBell]);
 
   // Compose to the meditation's own audio length (raw seconds) so the scrubber
   // total and session length match the actual content instead of a flat
@@ -369,13 +394,21 @@ export default function PlayerRoute({
         : detail.data.chunks.reduce((sum, c) => sum + (c.duration || 0), 0);
     if (rawSeconds <= 0) return DEFAULT_TARGET_DURATION_MS;
     // A chunk-built Example meditation of two or more chunks is already floored at 10:00 (SAT-143,
-    // content.ts); the chunks also keep at least MIN_CHUNK_GAP_MS between them (SAT-142). A lone
-    // chunk plays no longer than its speech: Android pads only between chunks.
-    return chunkedRecordedMs(
-      Math.round(rawSeconds * 1000),
-      detail.data.chunks.map((c) => c.duration),
-    );
-  }, [id, detail]);
+    // content.ts); the chunks also keep at least CHUNK_MIN_GAP_MS between them (SAT-142). From two
+    // spoken chunks the length keeps the closing bell's room whether it rings or not (SAT-146,
+    // Nick 2026-11-01, review of #1225), the length the row shows; with the bell off the room is
+    // silence between the parts. A lone chunk plays no longer than its speech: Android pads only
+    // between chunks, so there the bell, when it rings, counts as the second chunk.
+    const recorded = Math.round(rawSeconds * 1000);
+    const spoken = sessionChunks(detail.data.meditation, detail.data.chunks).map((c) => c.duration);
+    return spoken.length >= MIN_FLOORED_CHUNKS
+      ? chunkedRecordedMs(recorded, spoken, CHUNK_MIN_GAP_MS, CHUNK_BELL_RESERVE_MS)
+      : chunkedRecordedMs(
+        recorded,
+        closingBell ? [...spoken, closingBell.durationMs / 1000] : spoken,
+        CHUNK_MIN_GAP_MS,
+      );
+  }, [id, detail, closingBell]);
   // A chosen session length (SAT-124, Example) pads silence evenly, never below the recording.
   const targetDurationMs = sessionTargetMs(recordedMs, chosenMinutes);
 
@@ -453,9 +486,9 @@ export default function PlayerRoute({
   const resign = useMemo(
     () =>
       detail.status === 'ready' && detail.data.meditation.id === id
-        ? resignerFor(sessionChunks(detail.data.meditation, detail.data.chunks))
+        ? withBell(resignerFor(sessionChunks(detail.data.meditation, detail.data.chunks)), closingBell)
         : undefined,
-    [id, detail],
+    [id, detail, closingBell],
   );
 
   // Bind the route to whatever lesson it's pointing at. The manager
@@ -524,7 +557,7 @@ export default function PlayerRoute({
   const sessionLength = lengthControl({
     adjustable: adjustableLength,
     kind,
-    chunkCount: chunkSpecs.length,
+    chunkCount: spokenChunkCount(chunkSpecs),
     recordedMs,
     minutes: chosenMinutes,
     request: (next) => {
