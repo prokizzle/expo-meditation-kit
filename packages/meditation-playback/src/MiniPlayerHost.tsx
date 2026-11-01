@@ -13,7 +13,8 @@
 //   - the session finished, failed beyond recovery, or was ended (idle with
 //     no saved position): see isMiniPlayerVisible, shared with Example
 
-import React, { useCallback } from 'react';
+import type React from 'react';
+import { useCallback } from 'react';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MiniPlayer } from '../theme/primitives';

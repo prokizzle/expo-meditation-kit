@@ -117,11 +117,11 @@ describe('clampProgress', () => {
   });
 
   it('clamps Infinity to 1 (Math.min(1, Infinity) === 1)', () => {
-    expect(clampProgress(Infinity)).toBe(1);
+    expect(clampProgress(Number.POSITIVE_INFINITY)).toBe(1);
   });
 
   it('returns 0 for -Infinity', () => {
-    expect(clampProgress(-Infinity)).toBe(0);
+    expect(clampProgress(Number.NEGATIVE_INFINITY)).toBe(0);
   });
 
   it('returns 0 for non-number', () => {

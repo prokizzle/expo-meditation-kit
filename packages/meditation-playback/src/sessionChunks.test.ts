@@ -5,5 +5,5 @@ test('standalone recordings enter the real audio engine without masking missing 
   expect(sessionChunks(meditation, [])).toEqual([expect.objectContaining({ id: 'breath', duration: 60, function: 'body', audioUrl: meditation.audioUrl })]);
   expect(sessionChunks({ ...meditation, hasChunks: true }, [])).toEqual([]);
   expect(sessionChunks({ ...meditation, audioUrl: undefined }, [])).toEqual([]);
-  expect(sessionChunks({ ...meditation, duration: NaN }, [])).toEqual([]);
+  expect(sessionChunks({ ...meditation, duration: Number.NaN }, [])).toEqual([]);
 });

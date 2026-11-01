@@ -9,7 +9,7 @@ describe('isArtworkUrl', () => {
   it('rejects anything else', () => {
     expect(isArtworkUrl(undefined)).toBe(false);
     expect(isArtworkUrl('')).toBe(false);
-    // eslint-disable-next-line unicorn/prefer-https -- the plain-http case is the input under test
+    // The plain-http case is the input under test.
     expect(isArtworkUrl('http://cdn.example.com/cover.jpg')).toBe(false);
     expect(isArtworkUrl('storage://example-content/covers/a.jpg')).toBe(false);
     expect(isArtworkUrl('covers/a.jpg')).toBe(false);
@@ -46,7 +46,7 @@ describe('resolveArtworkUrl', () => {
   });
 
   it('drops a signed URL the engines cannot load, and a ref it cannot sign', async () => {
-    // eslint-disable-next-line unicorn/prefer-https -- the plain-http case is the input under test
+    // The plain-http case is the input under test.
     signOne.mockResolvedValue('http://insecure.example.com/a.jpg');
     await expect(resolveArtworkUrl('storage://example-content/covers/a.jpg', signOne)).resolves.toBeUndefined();
     await expect(resolveArtworkUrl('covers/a.jpg', signOne)).resolves.toBeUndefined();
