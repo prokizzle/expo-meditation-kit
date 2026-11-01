@@ -33,6 +33,11 @@ export interface NowPlayingSnapshot {
   clientSessionId: string;
   /** Set only for a talk (SAT-130, Example): a finished talk is not a meditation and opens no reflection. */
   kind?: 'talk';
+  /**
+   * The session length chosen for this session, in minutes (SAT-144, Example); unset plays as
+   * recorded. The mini player reopens the player at it, so a reopen never changes the length.
+   */
+  sessionMinutes?: number;
 }
 
 export interface PlaybackStoreState {

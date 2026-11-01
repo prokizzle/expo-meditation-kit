@@ -1,7 +1,7 @@
 import { sessionChunks } from './sessionChunks';
-import { chunkedRecordedMs } from './chunkFloor';
+import { MIN_FLOORED_CHUNKS, chunkedRecordedMs } from './chunkFloor';
 import * as Sentry from '@sentry/react-native';
-import { useEffect, useMemo, useState, type ComponentType } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import type { ChunkSpec } from '@feelingmindful/meditation-audio';
 import {
@@ -10,6 +10,7 @@ import {
   type LessonContent,
   type PlayerAmbientController,
   type PlayerPlaybackController,
+  type PlayerSessionLengthController,
 } from '../screens/Player';
 import { useMeditationDetail, getDownloadURL } from '../firebase';
 import type { MeditationDetail } from '../firebase/useMeditationDetail';
@@ -39,7 +40,7 @@ import { sessionArtworkUrl } from './artworkUrl';
 import { resolveChunkSpecs } from './resolveChunkSpecs';
 import { canResignAudio } from './resignOnFailure';
 import { playerStatus } from './playerStatus';
-import { parseSessionMinutes, sessionTargetMs } from './sessionLength';
+import { parseSessionMinutes, sessionMinutesOnOpen, sessionTargetMs } from './sessionLength';
 
 const THEME_TO_COVER: Record<string, CoverKind> = {
   grounding: 'grounding',
@@ -198,6 +199,33 @@ function resignerFor(chunks: readonly Chunk[]): (() => Promise<ChunkSpec[]>) | u
   };
 }
 
+/** The snapshot's chosen length (SAT-144): only a chosen one, so as recorded leaves it unset. */
+function sessionMinutesField(minutes: number | null): { sessionMinutes?: number } {
+  return minutes === null ? {} : { sessionMinutes: minutes };
+}
+
+/**
+ * The player view's length control (SAT-144), for a meditation of two or more chunks when the app
+ * asks for it. `request` records the listener's choice; the route then re-prepares the session.
+ */
+function lengthControl(args: {
+  adjustable: boolean;
+  kind: 'talk' | undefined;
+  chunkCount: number;
+  recordedMs: number;
+  minutes: number | null;
+  request: (minutes: number | null) => void;
+}): PlayerSessionLengthController | undefined {
+  if (!args.adjustable || args.kind === 'talk' || args.chunkCount < MIN_FLOORED_CHUNKS) return undefined;
+  return {
+    recordedSeconds: Math.round(args.recordedMs / 1000),
+    minutes: args.minutes,
+    onChange: (next) => {
+      if (next !== args.minutes) args.request(next);
+    },
+  };
+}
+
 export default function PlayerRoute({
   PlayerView = Player,
   appName = 'BecomingOne',
@@ -206,6 +234,7 @@ export default function PlayerRoute({
   kind,
   findCover,
   autoplay = true,
+  adjustableLength = false,
 }: {
   PlayerView?: ComponentType<PlayerProps>;
   appName?: string;
@@ -228,11 +257,27 @@ export default function PlayerRoute({
    * already loaded keeps its play/pause state: the manager plays only after a fresh prepare.
    */
   autoplay?: boolean;
+  /**
+   * Offer the player view a length control for a meditation of two or more chunks (SAT-144,
+   * Example). A change re-prepares the loaded session at the new length (retargetSession).
+   */
+  adjustableLength?: boolean;
 }) {
   const { id, minutes } = useLocalSearchParams<{ id: string; minutes?: string }>();
   const router = useRouter();
   const detail = useDetail(id);
-  const sessionMinutes = kind === 'talk' ? undefined : minutes;
+  // Set by the length control, so only the listener's change re-prepares the loaded session.
+  const retargetPending = useRef(false);
+  // Reopening the session in progress keeps its length, even when the page that opened it pushed
+  // an older choice; once the listener picks a length here, the route carries it.
+  const openedMinutes = useMemo(() => sessionMinutesOnOpen(usePlaybackStore.getState(), id), [id]);
+  const listenerChose = useRef<string | null>(null);
+  const chosenMinutes =
+    kind === 'talk'
+      ? null
+      : openedMinutes === undefined || listenerChose.current === id
+        ? parseSessionMinutes(minutes)
+        : openedMinutes;
 
   const [resolving, setResolving] = useState(true);
   const [chunkSpecs, setChunkSpecs] = useState<readonly ChunkSpec[]>([]);
@@ -313,9 +358,8 @@ export default function PlayerRoute({
   // Compose to the meditation's own audio length (raw seconds) so the scrubber
   // total and session length match the actual content instead of a flat
   // 10-minute default. Falls back to summing chunk durations, then to the
-  // default when no data. (A future per-user "session length" preference would
-  // override this to pad inter-chunk silence to a target longer than raw audio.)
-  const targetDurationMs = useMemo(() => {
+  // default when no data. A chosen session length pads past it (targetDurationMs below).
+  const recordedMs = useMemo(() => {
     if (detail.status !== 'ready' || detail.data.meditation.id !== id) {
       return DEFAULT_TARGET_DURATION_MS;
     }
@@ -327,13 +371,13 @@ export default function PlayerRoute({
     // A chunk-built Example meditation of two or more chunks is already floored at 10:00 (SAT-143,
     // content.ts); the chunks also keep at least MIN_CHUNK_GAP_MS between them (SAT-142). A lone
     // chunk plays no longer than its speech: Android pads only between chunks.
-    const recordedMs = chunkedRecordedMs(
+    return chunkedRecordedMs(
       Math.round(rawSeconds * 1000),
       detail.data.chunks.map((c) => c.duration),
     );
-    // A chosen session length (SAT-124, Example) pads silence evenly, never below the recording.
-    return sessionTargetMs(recordedMs, parseSessionMinutes(sessionMinutes));
-  }, [id, detail, sessionMinutes]);
+  }, [id, detail]);
+  // A chosen session length (SAT-124, Example) pads silence evenly, never below the recording.
+  const targetDurationMs = sessionTargetMs(recordedMs, chosenMinutes);
 
   // Per-meditation ambient soundscape, falling back to the app default when the
   // meditation doc doesn't specify one.
@@ -429,6 +473,7 @@ export default function PlayerRoute({
         coverKind: lesson.coverKind,
         totalSeconds: lesson.totalSeconds,
         ...(kind === 'talk' ? { kind } : {}),
+        ...sessionMinutesField(chosenMinutes),
       },
       chunks: chunkSpecs,
       targetDurationMs,
@@ -439,7 +484,20 @@ export default function PlayerRoute({
     });
     // NB: no cleanup. Audio survives this route unmounting so the user
     // can keep listening while browsing Library / Home.
-  }, [id, lesson, chunkSpecs, targetDurationMs, sessionMetadata, kind, autoplay, resign]);
+  }, [id, lesson, chunkSpecs, targetDurationMs, sessionMetadata, kind, autoplay, resign, chosenMinutes]);
+
+  // A length the listener chose mid-session (SAT-144): the loaded session is prepared again at it
+  // and resumes at the start of the chunk it was in, still the same session.
+  useEffect(() => {
+    if (!retargetPending.current || !lesson || chunkSpecs.length === 0) return;
+    retargetPending.current = false;
+    void playbackManager.retargetSession({
+      lessonId: lesson.id,
+      targetDurationMs,
+      totalSeconds: lesson.totalSeconds,
+      ...sessionMinutesField(chosenMinutes),
+    });
+  }, [lesson, chunkSpecs, targetDurationMs, chosenMinutes]);
 
   // Mirror live SDK state into the UI by reading the store the manager
   // writes to.
@@ -462,6 +520,19 @@ export default function PlayerRoute({
           },
         }
       : undefined;
+
+  const sessionLength = lengthControl({
+    adjustable: adjustableLength,
+    kind,
+    chunkCount: chunkSpecs.length,
+    recordedMs,
+    minutes: chosenMinutes,
+    request: (next) => {
+      retargetPending.current = true;
+      listenerChose.current = id;
+      router.setParams({ minutes: next === null ? '' : String(next) });
+    },
+  });
 
   const ambient: PlayerAmbientController | undefined = ambientAvailable
     ? {
@@ -489,6 +560,7 @@ export default function PlayerRoute({
       ambient={ambient}
       onClose={() => router.back()}
       onMore={kind === 'talk' ? undefined : openReflection}
+      sessionLength={sessionLength}
       onEndSession={async () => {
         await playbackManager.stop();
         router.back();

@@ -25,6 +25,7 @@ import { nativeFailureMessage, toPlaybackState } from './nativeState';
 import { createHealthKitPrompt, type MindfulWindow } from './healthPrompt';
 import { isAppActive, onceAppActive } from './appForeground';
 import { nativeKeepsPendingSession } from './healthPendingAuthority';
+import { chunkStartFraction } from './sessionLength';
 
 const DEFAULT_AMBIENT_VOLUME = 0.3;
 
@@ -78,6 +79,16 @@ interface LoadArgs {
    * again and resumes at the prior position, playing if it was playing.
    */
   resign?: () => Promise<readonly ChunkSpec[]>;
+}
+
+/** A new length for the session already loaded (SAT-144). */
+interface RetargetArgs {
+  lessonId: string;
+  targetDurationMs: number;
+  /** The snapshot's new length, for the scrubber and the mini player. */
+  totalSeconds: number;
+  /** The chosen length; omitted plays as recorded. */
+  sessionMinutes?: number;
 }
 
 /** Where a fresh prepare starts and whether it plays. */
@@ -510,6 +521,55 @@ class PlaybackManager {
     } finally {
       if (this.loadGeneration === generation) this.recovering = false;
     }
+  }
+
+  /**
+   * Changes the length of the session already loaded (SAT-144): prepares it again at
+   * `targetDurationMs` and resumes at the start of the chunk the listener was in, playing if it
+   * was playing. It stays the same session: the clientSessionId and the JS mindful window's start
+   * are kept, and the prepare is marked `resume` with the same chunks, so native keeps its start
+   * too. No finish fires, so the session is counted once and its mindful minutes written once,
+   * when it finishes. Ignored unless the session is prepared and the length differs.
+   */
+  async retargetSession(args: RetargetArgs): Promise<void> {
+    const load = this.currentLoad;
+    const session = this.currentSession;
+    if (!load || !session || this.currentLessonId !== args.lessonId) return;
+    if (!this.isPrepared || this.recovering || load.targetDurationMs === args.targetDurationMs) return;
+    const resumeAt = chunkStartFraction(
+      load.chunks.map((c) => c.durationMs),
+      load.targetDurationMs,
+      args.targetDurationMs,
+      usePlaybackStore.getState().progress,
+    );
+    const generation = this.loadGeneration + 1;
+    this.loadGeneration = generation;
+    // An unset length is written as undefined, which the persisted snapshot drops.
+    const nextSession: NowPlayingSnapshot = {
+      ...session,
+      totalSeconds: args.totalSeconds,
+      sessionMinutes: args.sessionMinutes,
+    };
+    this.currentSession = nextSession;
+    const next: LoadArgs = {
+      ...load,
+      targetDurationMs: args.targetDurationMs,
+      metadata: { ...load.metadata, resume: true },
+    };
+    this.currentLoad = next;
+    this.isPrepared = false;
+    this.pendingSeekFraction = null;
+    this.pendingSeekUntil = 0;
+    playbackLog('info', 'retarget', { lessonId: args.lessonId, targetDurationMs: args.targetDurationMs, resumeAt });
+    usePlaybackStore.setState((s) => ({
+      nowPlaying: s.nowPlaying?.clientSessionId === session.clientSessionId ? nextSession : s.nowPlaying,
+      playbackState: 'loading',
+      isPlaying: false,
+      progress: resumeAt,
+      lastProgress: resumeAt,
+      lastProgressByLesson: { ...s.lastProgressByLesson, [args.lessonId]: resumeAt },
+    }));
+    await this.prepareAndStart(next, generation, { resumeAt, play: this.wasPlaying });
   }
 
   async play(): Promise<void> {

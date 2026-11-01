@@ -31,3 +31,26 @@ describe('PlayerRoute wiring', () => {
     expect(route).toMatch(/course: kind === 'talk' \? 'Talk' : themeLabelFor\(meditation\.theme\)/);
   });
 });
+
+describe('PlayerRoute session length (SAT-144)', () => {
+  it('offers a length control only when asked, for a meditation of two or more chunks', () => {
+    expect(route).toMatch(/adjustableLength = false,/);
+    expect(route).toMatch(/if \(!args\.adjustable \|\| args\.kind === 'talk' \|\| args\.chunkCount < MIN_FLOORED_CHUNKS\) return undefined;/);
+    expect(route).toMatch(/adjustable: adjustableLength,/);
+  });
+
+  it('re-prepares the loaded session only for a change the listener made', () => {
+    expect(route).toMatch(/if \(next !== args\.minutes\) args\.request\(next\);/);
+    expect(route).toMatch(/retargetPending\.current = true;\s*listenerChose\.current = id;\s*router\.setParams\(\{ minutes: next === null \? '' : String\(next\) \}\);/);
+    expect(route).toMatch(/if \(!retargetPending\.current \|\| !lesson \|\| chunkSpecs\.length === 0\) return;\s*retargetPending\.current = false;\s*void playbackManager\.retargetSession\(/);
+  });
+
+  it('reopening the session in progress keeps its length over an older one in the route', () => {
+    expect(route).toMatch(/const openedMinutes = useMemo\(\(\) => sessionMinutesOnOpen\(usePlaybackStore\.getState\(\), id\), \[id\]\);/);
+    expect(route).toMatch(/openedMinutes === undefined \|\| listenerChose\.current === id\s*\? parseSessionMinutes\(minutes\)\s*: openedMinutes;/);
+  });
+
+  it('keeps the chosen length on the session, so the mini player reopens it at that length', () => {
+    expect(route).toMatch(/\.\.\.sessionMinutesField\(chosenMinutes\),\s*\},\s*chunks: chunkSpecs,/);
+  });
+});
