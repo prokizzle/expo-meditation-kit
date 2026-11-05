@@ -32,7 +32,7 @@ import {
   releaseReflectionNavigation,
 } from '../navigation/reflectionGuard';
 import type { CoverKind } from '../theme/tokens';
-import { CHUNK_BELL_RESERVE_MS, CHUNK_MIN_GAP_MS, USE_SUPABASE } from '../supabase/config';
+import { CHUNK_BELL_RESERVE_MS, CHUNK_MIN_GAP_MS, USE_FIREBASE_CATALOG } from '../supabase/config';
 import { parseCatalogAudioRef } from '../supabase/catalogAudio';
 import { catalogAudio } from '../supabase/catalogAudioClient';
 import { sessionMetadataFor } from './sessionMetadata';
@@ -111,9 +111,9 @@ async function resolveChunkUrl(audioUrl: string): Promise<string> {
     playbackLog('info', 'resolveChunkUrl: catalog→sign');
     return catalogAudio.signOne(audioUrl);
   }
-  // Supabase content stores absolute, ready-to-play URLs, except raw GCS values copied over
-  // from Firestore by the seed; those fall through to the signing branch below.
-  if (isPlayableWithoutSigning(audioUrl, USE_SUPABASE)) {
+  // Supabase and static content store absolute, ready-to-play URLs, except raw GCS values copied
+  // over from Firestore by the seed; those fall through to the signing branch below.
+  if (isPlayableWithoutSigning(audioUrl, !USE_FIREBASE_CATALOG)) {
     return audioUrl;
   }
   // Already a signed download URL — use as-is.
