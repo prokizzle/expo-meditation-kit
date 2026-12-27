@@ -1,0 +1,41 @@
+{
+  "expo": {
+    "name": "Meditation Kit Example",
+    "slug": "meditation-kit-example",
+    "version": "0.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "scheme": "meditationkit",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "dev.prokizzle.meditationkit.example"
+    },
+    "android": {
+      "package": "dev.prokizzle.meditationkit.example",
+      "adaptiveIcon": {
+        "backgroundColor": "#E6F4FE",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "minSdkVersion": 26
+          },
+          "ios": {
+            "deploymentTarget": "17.0"
+          }
+        }
+      ],
+      "@prokizzle/expo-meditation-audio",
+      "@prokizzle/meditation-health"
+    ]
+  }
+}
