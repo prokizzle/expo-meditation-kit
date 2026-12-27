@@ -1,18 +1,12 @@
-import type { Chunk, Course, CourseSession, Meditation, Talk } from '../firebase/firestore';
-import { flooredMeditation } from '../playback/chunkFloor';
-import { assembleCourseSessions, rowToChunk, rowToCourse, rowToMeditation, rowToTalk } from '../supabase/mappers';
-import type { StaticCatalog } from './staticCatalog';
+import { type ChunkFloor, flooredMeditation } from './floor';
+import { assembleCourseSessions, rowToChunk, rowToCourse, rowToMeditation, rowToTalk } from './mappers';
+import type { Catalog } from './parse';
+import type { Chunk, Course, CourseSession, Meditation, Talk } from './types';
 
 /**
- * The content reads (the same seven supabase/content.ts offers) answered from the static catalog
- * (goodparts-dfkb). Everything in the document is published, so there is no status to check. Pure:
- * the catalog read and the floor are injected; catalog/content.ts wires the app's.
+ * The seven content reads, answered from a parsed catalog. Everything in the document is
+ * published, so there is no status to check. Pure: the catalog read and the floor are injected.
  */
-export interface ChunkFloor {
-  floorMs: number | null;
-  minGapMs: number;
-  bellReserveMs: number;
-}
 
 export interface CatalogContent {
   listMeditations(): Promise<Meditation[]>;
@@ -26,9 +20,9 @@ export interface CatalogContent {
 
 const byOrder = <T extends { order_index: number }>(a: T, b: T) => a.order_index - b.order_index;
 
-export function createStaticContent(read: () => Promise<StaticCatalog>, floor: ChunkFloor): CatalogContent {
-  /** A row as the app shows and plays it: floored at 10:00 with its gaps and bell room (SAT-143, SAT-142). */
-  const toMeditation = (catalog: StaticCatalog, row: StaticCatalog['meditations'][number]): Meditation => {
+export function createCatalogContent(read: () => Promise<Catalog>, floor: ChunkFloor): CatalogContent {
+  /** A row as a player shows and plays it: floored by the given floor, with its gaps and bell room. */
+  const toMeditation = (catalog: Catalog, row: Catalog['meditations'][number]): Meditation => {
     const meditation = rowToMeditation(row);
     const durations = catalog.chunks.filter((c) => c.meditation_id === row.id).map((c) => Number(c.duration));
     return flooredMeditation(meditation, floor.floorMs, durations, floor.minGapMs, floor.bellReserveMs);

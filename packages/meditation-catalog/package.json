@@ -1,12 +1,13 @@
 {
   "name": "@prokizzle/meditation-catalog",
   "version": "0.1.0",
-  "description": "Catalog types, static readers and mappers for Expo meditation apps.",
+  "description": "Catalog types, reader and mappers for Expo meditation apps, in the Meditation Studio format.",
   "license": "AGPL-3.0-only",
   "author": "Nick Prokesch <nick@prokes.ch>",
   "main": "dist/index.js",
   "module": "dist/index.mjs",
   "types": "dist/index.d.ts",
+  "react-native": "src/index.ts",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -16,11 +17,12 @@
   },
   "files": [
     "dist",
+    "fixtures",
     "LICENSE"
   ],
   "sideEffects": false,
   "scripts": {
-    "build": "tsup src/index.ts --format cjs,esm --dts --clean",
+    "build": "tsup src/index.ts --format esm,cjs --dts --sourcemap --clean",
     "test": "jest --rootDir ../.. --selectProjects meditation-catalog"
   },
   "peerDependencies": {

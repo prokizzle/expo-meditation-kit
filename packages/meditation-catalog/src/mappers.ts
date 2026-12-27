@@ -1,7 +1,5 @@
-// Pure mappers: Supabase (snake_case) content rows → the app's existing models.
-// Kept network-free so they're unit-tested to full coverage. Shapes match
-// src/firebase/firestore.ts exactly so downstream call sites are untouched.
-import type { Meditation, Chunk, Course, ChunkFunction, CourseSession, Talk } from '../firebase/firestore';
+// Pure mappers: catalog rows (snake_case, as catalog.json holds them) to the domain models in types.ts.
+import type { Chunk, ChunkFunction, Course, CourseSession, Meditation, Talk } from './types';
 
 export interface MeditationRow {
   id: string;
@@ -15,7 +13,7 @@ export interface MeditationRow {
   author: string | null;
   ambient_url: string | null;
   ambient_label: string | null;
-  /** Example only (SAT-126): 'draft' rows reach content reviewers alone. */
+  /** A catalog that carries a status marks its unpublished rows 'draft'. */
   status?: string | null;
 }
 
@@ -37,11 +35,9 @@ export interface CourseRow {
   cover_asset: string | null;
   sort_order: number | null;
   published_at: string | null;
-  /** Example only (SAT-126). */
   status?: string | null;
 }
 
-/** Example only (SAT-130). */
 export interface TalkRow {
   id: string;
   title: string;
@@ -52,7 +48,6 @@ export interface TalkRow {
   status?: string | null;
 }
 
-/** Example only (SAT-130). */
 export interface CourseSessionRow {
   id: string;
   course_id: string;
@@ -66,10 +61,8 @@ export interface CourseSessionRow {
   status?: string | null;
 }
 
-/** Firestore-Timestamp-compatible shim. The codebase reads these values three
- *  ways: course sorting via `publishedMillis` uses `.toMillis()` / `.seconds`
- *  (src/firebase/nextLesson/publishedMillis.ts), and the journal feed uses
- *  `.toDate()` (app/(tabs)/you.tsx). Provide all three so every consumer works. */
+/** A timestamp readable three ways: `.toMillis()`, `.seconds` and `.toDate()`, so a consumer
+ *  that sorts by either, or shows a date, works with it as it is. */
 export interface TimestampLike {
   toMillis(): number;
   seconds: number;
@@ -78,8 +71,7 @@ export interface TimestampLike {
 export function timestampLike(iso: string | null): TimestampLike | undefined {
   if (!iso) return undefined;
   const ms = Date.parse(iso);
-  // Guard against an unparseable timestamp: a NaN would poison publishedMillis
-  // and reflection sorting. Treat invalid as "no timestamp" (sorts to the end).
+  // An unparseable timestamp would put a NaN into every sort: treat it as "no timestamp".
   if (Number.isNaN(ms)) return undefined;
   const date = new Date(ms);
   return { toMillis: () => ms, seconds: Math.floor(ms / 1000), toDate: () => new Date(date) };
@@ -112,8 +104,7 @@ export function rowToChunk(r: ChunkRow): Chunk {
     id: r.id,
     meditationId: r.meditation_id,
     order: r.order_index,
-    // The DB CHECK (function in ('intro','body','rescue','closing')) constrains
-    // this at the source, so the cast to the union is safe.
+    // The catalog writer constrains this to the four ChunkFunction values.
     function: r.function as ChunkFunction,
     text: r.text ?? '',
     audioUrl: r.audio_url,
@@ -129,7 +120,7 @@ export function rowToCourse(r: CourseRow): Course {
     description: r.description ?? undefined,
     coverAsset: r.cover_asset ?? undefined,
     order: r.sort_order ?? undefined,
-    publishedAt: timestampLike(r.published_at) as Course['publishedAt'],
+    publishedAt: timestampLike(r.published_at),
     ...draftMark(r.status),
   };
 }
@@ -166,7 +157,7 @@ export function rowToCourseSession(r: CourseSessionRow, talk: Talk | undefined):
  * A course's sessions in order, each with its talk when that talk is among the readable `talks` and
  * has a known length. sessionChunks plays whole audio only with a positive duration, so a talk
  * without one would open an empty player; its session plays the meditation alone instead.
- * publish.py always writes a positive duration (duration() refuses anything else).
+ * The catalog writer always writes a positive duration.
  */
 export function assembleCourseSessions(
   sessions: readonly CourseSessionRow[],

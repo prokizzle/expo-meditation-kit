@@ -1,17 +1,15 @@
-import type { ChunkRow, CourseRow, CourseSessionRow, MeditationRow, TalkRow } from '../supabase/mappers';
+import type { ChunkRow, CourseRow, CourseSessionRow, MeditationRow, TalkRow } from './mappers';
 
 /**
- * The static Example catalog (goodparts-dfkb): one JSON document on Firebase Hosting, written by
- * tools/meditation-pipeline/static_catalog.py, holding every published row in the Supabase row
- * shape the mappers already read. Audio and covers sit beside it under content-hash paths, named
- * relative to the document (`audio/<sha256>.mp3`, `covers/<sha256>.png`); this resolves them to
- * absolute URLs the player and the image views load as they are. Pure: parsing only.
+ * A catalog document in the Meditation Studio format (schema 1): one JSON file holding every
+ * published row in the shape the mappers read. Audio and covers sit beside it under
+ * content-hash paths, named relative to the document (`audio/<sha256>.mp3`,
+ * `covers/<sha256>.png`); this resolves them to absolute URLs against the document's own URL, so
+ * an `https://` host and a `file://` folder behave the same. Pure: parsing only.
  */
-export const STATIC_CATALOG_SCHEMA = 1;
-/** The document's `catalog` field: the writer names the catalog, so a wrong hosting URL fails here, not at playback. */
-export const STATIC_CATALOG_NAME = 'example';
+export const CATALOG_SCHEMA = 1;
 
-export interface StaticCatalog {
+export interface Catalog {
   readonly generatedAt: string | null;
   readonly meditations: readonly MeditationRow[];
   readonly chunks: readonly ChunkRow[];
@@ -20,10 +18,10 @@ export interface StaticCatalog {
   readonly courseSessions: readonly CourseSessionRow[];
 }
 
-export class StaticCatalogError extends Error {
+export class CatalogError extends Error {
   constructor(message: string) {
-    super(`static catalog: ${message}`);
-    this.name = 'StaticCatalogError';
+    super(`catalog: ${message}`);
+    this.name = 'CatalogError';
   }
 }
 
@@ -31,10 +29,10 @@ type Row = Record<string, unknown>;
 
 function rows(doc: Row, table: string): Row[] {
   const value = doc[table];
-  if (!Array.isArray(value)) throw new StaticCatalogError(`${table} is not a list`);
+  if (!Array.isArray(value)) throw new CatalogError(`${table} is not a list`);
   return value.map((row, index) => {
     if (typeof row !== 'object' || row === null || typeof (row as Row).id !== 'string') {
-      throw new StaticCatalogError(`${table}[${index}] has no id`);
+      throw new CatalogError(`${table}[${index}] has no id`);
     }
     return row as Row;
   });
@@ -49,15 +47,20 @@ function resolved(value: unknown, catalogUrl: string): string | null {
 /** A chunk's or talk's audio, which the writer guarantees; its absence is a publish error, not something to play. */
 function requiredAudio(row: Row, table: string, catalogUrl: string): string {
   const audio = resolved(row.audio_url, catalogUrl);
-  if (audio === null) throw new StaticCatalogError(`${table} ${String(row.id)} has no audio_url`);
+  if (audio === null) throw new CatalogError(`${table} ${String(row.id)} has no audio_url`);
   return audio;
 }
 
-export function parseStaticCatalog(json: unknown, catalogUrl: string): StaticCatalog {
-  if (typeof json !== 'object' || json === null) throw new StaticCatalogError('not an object');
+export interface ParseOptions {
+  /** The document's `catalog` field: the writer names the catalog, so a wrong URL fails here, not at playback. */
+  catalog: string;
+}
+
+export function parseCatalog(json: unknown, catalogUrl: string, options: ParseOptions): Catalog {
+  if (typeof json !== 'object' || json === null) throw new CatalogError('not an object');
   const doc = json as Row;
-  if (doc.schema !== STATIC_CATALOG_SCHEMA) throw new StaticCatalogError(`schema must be ${STATIC_CATALOG_SCHEMA}`);
-  if (doc.catalog !== STATIC_CATALOG_NAME) throw new StaticCatalogError(`catalog must be ${STATIC_CATALOG_NAME}`);
+  if (doc.schema !== CATALOG_SCHEMA) throw new CatalogError(`schema must be ${CATALOG_SCHEMA}`);
+  if (doc.catalog !== options.catalog) throw new CatalogError(`catalog must be ${options.catalog}`);
   const url = (value: unknown) => resolved(value, catalogUrl);
   const meditations = rows(doc, 'meditations').map((r) => ({
     ...(r as unknown as MeditationRow),

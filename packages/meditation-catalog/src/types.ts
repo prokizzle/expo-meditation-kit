@@ -1,13 +1,4 @@
-// Typed Firestore collection refs for the BO content model.
-//
-// Mirrors the schema in the iOS/Android apps:
-//   meditations  - top-level catalog entries
-//   chunks       - per-meditation audio segments (or standalone rescues)
-//   courses      - ordered groupings of meditations
-
-import { collection, getFirestore, doc, getDoc, getDocs, query, where, orderBy,
-  type CollectionReference, type Timestamp } from '@react-native-firebase/firestore';
-import { documentExists } from './documentExists';
+import type { TimestampLike } from './mappers';
 
 export type ChunkFunction = 'intro' | 'body' | 'rescue' | 'closing';
 
@@ -16,25 +7,18 @@ export interface Meditation {
   title: string;
   theme: string;
   hasChunks: boolean;
-  // Raw audio seconds — sum of all chunk audio. Not displayed to users;
-  // the actual session length depends on the user's preferred duration.
-  // Firestore field is `duration`; the native iOS Codable maps it to
-  // `rawAudioDuration` via CodingKeys, but RN Firebase reads raw fields
-  // without that transform — so we mirror the Firestore wire name.
+  /** Seconds. For a chunk-built meditation, the listed session length (see floor.ts). */
   duration: number;
   audioUrl?: string;
   coverAsset?: string;
-  // Short serif-italic line surfaced on the Player above the scrubber.
+  /** A short line a player can show above the scrubber. */
   mantra?: string;
-  // Optional author / teacher display name. Defaults to the BO brand.
+  /** The teacher's display name. */
   author?: string;
-  // Optional per-meditation ambient soundscape. `ambientUrl` is a Storage
-  // path or signed/raw URL (resolved the same way as chunk audio);
-  // `ambientLabel` is the user-facing toggle name (e.g. "Rain", "River").
-  // Both fall back to the app default when absent.
+  /** An optional ambient soundscape for this meditation, and the label of its toggle. */
   ambientUrl?: string;
   ambientLabel?: string;
-  // Example only (SAT-126): set on a draft, which only a content reviewer can read.
+  /** Set on a draft row, for catalogs that carry a status. */
   isDraft?: boolean;
 }
 
@@ -45,8 +29,7 @@ export interface Chunk {
   function: ChunkFunction;
   text: string;
   audioUrl: string;
-  // Duration of the audio in seconds. Field name matches the native
-  // iOS / Android Chunk entity (`duration`).
+  /** Seconds of audio. */
   duration: number;
 }
 
@@ -56,18 +39,14 @@ export interface Course {
   meditationIds: readonly string[];
   description?: string;
   coverAsset?: string;
-  // Sort key — lower comes first when ordering the course list. Optional
-  // because legacy docs may not have it; unset values sort to the end.
+  /** Sort key: lower comes first. Unset sorts to the end. */
   order?: number;
-  // Server-set publish time. Library sorts oldest-first so users see
-  // foundational content before later releases. Optional because the
-  // type is a Firestore Timestamp and legacy docs may lack the field.
-  publishedAt?: Timestamp;
-  // Example only (SAT-126): set on a draft, which only a content reviewer can read.
+  /** When the course was first published. Optional: a row may carry none. */
+  publishedAt?: TimestampLike;
   isDraft?: boolean;
 }
 
-/** A talk (SAT-130, Example only): one recording played whole before a session's meditation. */
+/** One recording played whole before a session's meditation. */
 export interface Talk {
   id: string;
   title: string;
@@ -79,49 +58,17 @@ export interface Talk {
   isDraft?: boolean;
 }
 
-/** One session of a course (SAT-130, Example only): an optional talk, then a meditation, with a notice. */
+/** One session of a course: an optional talk, then a meditation, with a notice. */
 export interface CourseSession {
   id: string;
   courseId: string;
   order: number;
   title: string;
   description: string;
-  /** Absent when the session has none, or when its talk is not readable (a draft). */
+  /** Absent when the session has none, or when its talk is not readable. */
   talk?: Talk;
   meditationId: string;
   notice: string;
   coverAsset?: string;
   isDraft?: boolean;
-}
-
-// ── collection refs ────────────────────────────────────────────────────
-
-export function meditationsCollection(): CollectionReference<Meditation> {
-  return collection(getFirestore(), 'meditations') as CollectionReference<Meditation>;
-}
-
-export function chunksCollection(): CollectionReference<Chunk> {
-  return collection(getFirestore(), 'chunks') as CollectionReference<Chunk>;
-}
-
-export function coursesCollection(): CollectionReference<Course> {
-  return collection(getFirestore(), 'courses') as CollectionReference<Course>;
-}
-
-// ── one-shot reads ─────────────────────────────────────────────────────
-
-export async function getCourse(courseId: string): Promise<Course | null> {
-  const snap = await getDoc(doc(coursesCollection(), courseId));
-  return documentExists(snap) ? ({ ...(snap.data() as Course), id: snap.id }) : null;
-}
-
-export async function getMeditation(meditationId: string): Promise<Meditation | null> {
-  const snap = await getDoc(doc(meditationsCollection(), meditationId));
-  return documentExists(snap) ? ({ ...(snap.data() as Meditation), id: snap.id }) : null;
-}
-
-export async function getChunksForMeditation(meditationId: string): Promise<readonly Chunk[]> {
-  const snap = await getDocs(query(chunksCollection(),
-    where('meditationId', '==', meditationId), orderBy('order', 'asc')));
-  return snap.docs.map((doc) => ({ ...(doc.data() as Chunk), id: doc.id }));
 }

@@ -1,0 +1,95 @@
+{
+  "schema": 1,
+  "catalog": "demo",
+  "generated_at": "2026-12-27T10:00:00+00:00",
+  "meditations": [
+    {
+      "id": "demo-body-scan",
+      "title": "Body scan",
+      "theme": "rest",
+      "has_chunks": false,
+      "duration": 420,
+      "audio_url": "audio/f1444659a9271deb27c2165257fa7c9f7b248b67965856165bf6769bb0aada1c.mp3",
+      "cover_asset": null,
+      "mantra": "Ease",
+      "author": "Test Teacher",
+      "ambient_url": null,
+      "ambient_label": null
+    },
+    {
+      "id": "demo-breath-day-1",
+      "title": "Day 1: Noticing the breath",
+      "theme": "awareness",
+      "has_chunks": true,
+      "duration": 600,
+      "audio_url": null,
+      "cover_asset": "covers/d3eb6ddb50189b7447700e10da5ad16488c9b9e2ac5ceeb1a3f347f95273c1d9.png",
+      "mantra": null,
+      "author": "Test Teacher",
+      "ambient_url": null,
+      "ambient_label": null
+    }
+  ],
+  "chunks": [
+    {
+      "id": "demo-breath-day-1-intro",
+      "meditation_id": "demo-breath-day-1",
+      "order_index": 0,
+      "function": "intro",
+      "audio_url": "audio/9578bba48fd72200e1af81676af78a1b8c03164a794b3580c03a5e3b91156afb.mp3",
+      "duration": 120
+    },
+    {
+      "id": "demo-breath-day-1-body",
+      "meditation_id": "demo-breath-day-1",
+      "order_index": 1,
+      "function": "body",
+      "audio_url": "audio/3e23f1d38177d436777c60a7a89be2d376616729a84775e324e548b5027a1348.mp3",
+      "duration": 180
+    },
+    {
+      "id": "demo-breath-day-1-closing",
+      "meditation_id": "demo-breath-day-1",
+      "order_index": 2,
+      "function": "closing",
+      "audio_url": "audio/05952cfb84879a8257156b3c623a4caf97eb3ee827230f6ac29cfa03129acf39.mp3",
+      "duration": 90
+    }
+  ],
+  "courses": [
+    {
+      "id": "demo-course-foundations",
+      "title": "Foundations",
+      "meditation_ids": [
+        "demo-breath-day-1"
+      ],
+      "description": "A progressive practice.",
+      "cover_asset": "covers/5bb7eff1a422d0ad6073cf77c97ed5670f993f0ad196b2e134778ebc891b08c1.png",
+      "sort_order": 1,
+      "published_at": "2026-12-27T10:00:00+00:00"
+    }
+  ],
+  "talks": [
+    {
+      "id": "demo-talk-why",
+      "title": "Why practice",
+      "author": "Test Teacher",
+      "duration": 300,
+      "audio_url": "audio/1a599a3d8415c05a39fa4431fcb2d86a1548abbd3c7bfb3cb5a8670278aef346.mp3",
+      "cover_asset": null
+    }
+  ],
+  "course_sessions": [
+    {
+      "id": "demo-course-foundations-session-1",
+      "course_id": "demo-course-foundations",
+      "order_index": 1,
+      "title": "Session 1",
+      "description": "A talk, then the first meditation.",
+      "talk_id": "demo-talk-why",
+      "meditation_id": "demo-breath-day-1",
+      "notice": "This is not a substitute for professional care.",
+      "cover_asset": "covers/098756651ff2959beb4aea3cd3b5410a80944ab6a9719b10593a86ba3cfdc8b5.png"
+    }
+  ]
+}
