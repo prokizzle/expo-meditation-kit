@@ -23,7 +23,7 @@
     "url": "/issues"
   },
   "author": "Nick Prokesch <nick@prokes.ch> ()",
-  "license": "UNLICENSED",
+  "license": "AGPL-3.0-only",
   "homepage": "#readme",
   "devDependencies": {
     "@babel/core": "^7.26.0",
