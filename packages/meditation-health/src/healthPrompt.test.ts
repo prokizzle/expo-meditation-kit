@@ -1,5 +1,5 @@
 import {
-  createHealthKitPrompt,
+  createHealthPrompt,
   HEALTH_PENDING_SESSIONS_KEY,
   HEALTH_PROMPT_KEY,
   type MindfulWindow,
@@ -29,7 +29,7 @@ function setup(
   };
   const request = jest.fn(async () => granted);
   const foreground = { active, listeners: [] as (() => void)[] };
-  const prompt = createHealthKitPrompt({
+  const prompt = createHealthPrompt({
     storage,
     request,
     isActive: () => foreground.active,
@@ -47,7 +47,7 @@ function setup(
   return { prompt, storage, request, values, foreground, comeToForeground };
 }
 
-describe('HealthKit prompt', () => {
+describe('Health prompt', () => {
   it('asks once, after the first meditation finishes', async () => {
     const { prompt, request, values } = setup();
     await prompt.afterSessionFinished({ kind: undefined });
@@ -92,7 +92,7 @@ describe('HealthKit prompt', () => {
       removeItem: jest.fn(async () => { throw new Error('io'); }),
     };
     const request = jest.fn(async () => { throw new Error('denied'); });
-    const prompt = createHealthKitPrompt({ storage, request, isActive: () => true, onceActive: jest.fn() });
+    const prompt = createHealthPrompt({ storage, request, isActive: () => true, onceActive: jest.fn() });
     await expect(prompt.afterSessionFinished({ kind: undefined })).resolves.toBe(false);
     await expect(prompt.request()).resolves.toBe(false);
     // Unreadable storage: asked at most once per app run.
@@ -106,7 +106,7 @@ describe('HealthKit prompt', () => {
       setItem: () => { throw new Error('no native module'); },
       removeItem: () => { throw new Error('no native module'); },
     };
-    const prompt = createHealthKitPrompt({
+    const prompt = createHealthPrompt({
       storage,
       request: () => { throw new Error('not a function'); },
       isActive: () => { throw new Error('no AppState'); },
@@ -150,7 +150,7 @@ describe('HealthKit prompt', () => {
       }),
       removeItem: jest.fn(async () => undefined),
     };
-    const prompt = createHealthKitPrompt({
+    const prompt = createHealthPrompt({
       storage,
       request: () => new Promise<boolean>((resolve) => { settle = resolve; }),
       isActive: () => true,
@@ -192,7 +192,7 @@ describe('HealthKit prompt', () => {
       const first = setup();
       await first.prompt.afterSessionFinished({ kind: undefined }, WINDOW);
       const writeSession = jest.fn(async () => true);
-      const later = createHealthKitPrompt({
+      const later = createHealthPrompt({
         storage: first.storage,
         request: async () => true,
         isActive: () => true,

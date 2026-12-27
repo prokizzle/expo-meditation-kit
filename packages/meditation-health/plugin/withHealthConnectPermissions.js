@@ -2,10 +2,9 @@
  * withHealthConnectPermissions
  *
  * Expo config plugin that adds the HOST-APP manifest declarations Health Connect needs
- * before its permission request can be granted. The meditation-audio module declares
+ * before its permission request can be granted. The expo-meditation-audio module declares
  * the mindfulness permissions itself, but these two must live on the app's activity,
- * which a library manifest cannot target (see
- * docs/plans/2026-06-19-android-native-modules-design.md):
+ * which a library manifest cannot target:
  *
  *   1. MainActivity handles androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE, the intent
  *      Health Connect sends to show the app's privacy rationale.

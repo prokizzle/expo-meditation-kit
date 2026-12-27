@@ -1,16 +1,16 @@
-/** AsyncStorage key that records this install has seen the HealthKit (Health Connect) request. */
-export const HEALTH_PROMPT_KEY = 'bo-healthkit-requested';
+/** Storage key that records this install has seen the HealthKit (Health Connect) request. */
+export const HEALTH_PROMPT_KEY = 'meditation-health:requested';
 /**
- * AsyncStorage key holding finished meditations that no mindful sample was written for, because
+ * Storage key holding finished meditations that no mindful sample was written for, because
  * access was granted only after they finished (a JSON array of MindfulWindow). Used only where the
  * native writer keeps no pending session of its own (Android); on iOS native is the one keeper.
  */
-export const HEALTH_PENDING_SESSIONS_KEY = 'bo-healthkit-pending-sessions';
+export const HEALTH_PENDING_SESSIONS_KEY = 'meditation-health:pending-sessions';
 const ASKED = 'asked';
 /** Kept sessions are a backlog for one prompt, never a log: older ones are dropped past this. */
 const MAX_PENDING = 5;
 
-interface KeyValueStorage {
+export interface KeyValueStorage {
   getItem: (key: string) => Promise<string | null>;
   setItem: (key: string, value: string) => Promise<void>;
   removeItem: (key: string) => Promise<void>;
@@ -27,7 +27,7 @@ export interface MindfulWindow {
   endMs: number;
 }
 
-export interface HealthKitPrompt {
+export interface HealthPrompt {
   /**
    * After a session finishes on its own: asks once per install, only after a meditation, and only
    * with the app in the foreground. `window` is that session, which the native finish path could
@@ -39,7 +39,7 @@ export interface HealthKitPrompt {
   request: () => Promise<boolean>;
 }
 
-export interface HealthKitPromptDeps {
+export interface HealthPromptDeps {
   storage: KeyValueStorage;
   request: () => Promise<boolean>;
   /** Whether the app is in the foreground, where the system sheet can show. */
@@ -87,7 +87,7 @@ function parsePending(raw: string | null): MindfulWindow[] {
  * up the one prompt with no sheet shown), and at most once per install unless the listener asks
  * from Settings. The install is marked as asked only once the request settles.
  */
-export function createHealthKitPrompt(deps: HealthKitPromptDeps): HealthKitPrompt {
+export function createHealthPrompt(deps: HealthPromptDeps): HealthPrompt {
   let askedThisRun = false;
   /** True from a meditation's finish until its prompt settles, including a wait for the foreground. */
   let busy = false;
