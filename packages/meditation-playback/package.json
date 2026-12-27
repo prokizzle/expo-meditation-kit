@@ -24,8 +24,8 @@
     "test": "jest --rootDir ../.. --selectProjects meditation-playback"
   },
   "dependencies": {
-    "@prokizzle/meditation-catalog": "*",
-    "@prokizzle/meditation-health": "*"
+    "@prokizzle/meditation-catalog": "^0.1.0",
+    "@prokizzle/meditation-health": "^0.1.0"
   },
   "peerDependencies": {
     "react": "19.3.0",
@@ -33,6 +33,6 @@
     "zustand": "^5.0.15"
   },
   "devDependencies": {
-    "@prokizzle/expo-meditation-audio": "*"
+    "@prokizzle/expo-meditation-audio": "^0.1.0"
   }
 }
