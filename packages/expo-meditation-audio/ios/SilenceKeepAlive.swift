@@ -12,7 +12,7 @@ import os
 
 @MainActor
 final class SilenceKeepAlive: KeepAlivePlaying {
-    private static let logger = Logger(subsystem: "com.feelingmindful.meditation-audio", category: "KeepAlive")
+    private static let logger = Logger(subsystem: "expo.modules.meditationaudio", category: "KeepAlive")
     private static let sampleRate: Double = 44100
 
     private var player: AVAudioPlayer?

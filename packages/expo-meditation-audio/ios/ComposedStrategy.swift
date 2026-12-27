@@ -1,6 +1,5 @@
 //
 //  ComposedStrategy.swift
-//  FeelingMindful
 //
 //  Playback strategy for composed multi-chunk meditation audio.
 //
@@ -41,7 +40,7 @@ final class ComposedStrategy: PlaybackStrategy {
 
     // MARK: - Constants
 
-    static let logger = Logger(subsystem: "com.feelingmindful.meditation-audio", category: "ComposedStrategy")
+    static let logger = Logger(subsystem: "expo.modules.meditationaudio", category: "ComposedStrategy")
     static let fadeOutDuration: TimeInterval = 0.5
     static let skipInterval: TimeInterval = 15
     /// A position this close to a chunk's end counts as its end: AVAudioPlayer may never report

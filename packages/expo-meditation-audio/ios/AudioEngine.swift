@@ -1,6 +1,5 @@
 //
 //  AudioEngine.swift
-//  FeelingMindful
 //
 //  Per-chunk audio playback engine.
 //
@@ -20,7 +19,7 @@ import os
 final class AVAudioEngineImpl: NSObject, AudioEngine {
     // MARK: - Properties
 
-    private static let logger = Logger(subsystem: "com.feelingmindful.meditation-audio", category: "AudioEngine")
+    private static let logger = Logger(subsystem: "expo.modules.meditationaudio", category: "AudioEngine")
 
     private var player: AVAudioPlayer?
 

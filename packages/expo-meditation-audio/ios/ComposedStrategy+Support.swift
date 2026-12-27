@@ -1,6 +1,5 @@
 //
 //  ComposedStrategy+Support.swift
-//  FeelingMindful
 //
 //  Error types and preview support for ComposedStrategy. Session-relative seek mapping lives
 //  in SessionTimeline.

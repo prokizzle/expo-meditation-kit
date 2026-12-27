@@ -1,6 +1,6 @@
 // The native audio engine the manager drives, as an interface. @prokizzle/expo-meditation-audio's
-// module satisfies it (the app adapts its HealthKit request to `requestHealthAuthorization`); the
-// wire types below match that module's, so the library needs no native dependency of its own.
+// module satisfies it as is (engine.contract.test.ts checks that under typecheck); the wire types
+// below match that module's, so the library needs no native dependency of its own.
 import type { ChunkFunction } from '@prokizzle/meditation-catalog';
 
 export interface ChunkSpec {

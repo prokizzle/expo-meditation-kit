@@ -12,7 +12,7 @@ import os
 
 @MainActor
 final class SessionRemoteCommands: RemoteCommandRouting {
-    private static let logger = Logger(subsystem: "com.feelingmindful.meditation-audio", category: "RemoteCommands")
+    private static let logger = Logger(subsystem: "expo.modules.meditationaudio", category: "RemoteCommands")
 
     private var targets: [(MPRemoteCommand, Any)] = []
     private var handlers: RemoteCommandHandlers?

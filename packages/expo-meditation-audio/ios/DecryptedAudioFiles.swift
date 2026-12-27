@@ -1,6 +1,5 @@
 //
 //  DecryptedAudioFiles.swift
-//  FeelingMindful
 //
 //  Where decrypted chunks live while they play, and who deletes them (BOI-26).
 //

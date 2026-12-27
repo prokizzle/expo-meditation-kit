@@ -11,7 +11,7 @@ import os
 
 @MainActor
 final class AmbientPlayer {
-    private static let logger = Logger(subsystem: "com.feelingmindful.meditation-audio", category: "AmbientPlayer")
+    private static let logger = Logger(subsystem: "expo.modules.meditationaudio", category: "AmbientPlayer")
 
     private var player: AVAudioPlayer?
     /// The current system pause came from a lost output, which never resumes on its own.

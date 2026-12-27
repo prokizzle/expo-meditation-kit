@@ -1,4 +1,5 @@
-import { requireNativeModule, NativeModule, EventSubscription } from 'expo-modules-core';
+import { requireNativeModule } from 'expo-modules-core';
+import type { EventSubscription, NativeModule } from 'expo-modules-core';
 import type {
   ChunkSpec,
   SessionMetadata,
@@ -23,11 +24,10 @@ declare class MeditationAudioNative extends NativeModule<{
   // included. No-op when the engine is not in an interactable state
   // (idle / error / etc.).
   seek(progress: number): void;
-  // Requests HealthKit write access for HKMindfulSession samples.
-  // Returns true when the user has granted (or previously granted)
-  // access. Always returns false on platforms where HealthKit is not
-  // available.
-  requestHealthKitAuthorization(): Promise<boolean>;
+  // Requests mindful-minutes write access: HealthKit (HKMindfulSession) on iOS, Health Connect
+  // (MindfulnessSessionRecord) on Android. Returns true when the user has granted (or previously
+  // granted) access; false where neither store is available.
+  requestHealthAuthorization(): Promise<boolean>;
   startAmbient(url: string, volume: number): Promise<void>;
   stopAmbient(): Promise<void>;
   setAmbientVolume(volume: number): void;
@@ -45,7 +45,7 @@ export const MeditationAudio = {
   pause: native.pause.bind(native),
   stop: native.stop.bind(native),
   seek: native.seek.bind(native),
-  requestHealthKitAuthorization: native.requestHealthKitAuthorization.bind(native),
+  requestHealthAuthorization: native.requestHealthAuthorization.bind(native),
   startAmbient: native.startAmbient.bind(native),
   stopAmbient: native.stopAmbient.bind(native),
   setAmbientVolume: native.setAmbientVolume.bind(native),

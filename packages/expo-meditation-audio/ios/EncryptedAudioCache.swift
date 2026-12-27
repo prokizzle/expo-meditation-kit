@@ -1,6 +1,5 @@
 //
 //  EncryptedAudioCache.swift
-//  FeelingMindful
 //
 //  Secure audio caching with AES-GCM encryption to protect content.
 //
@@ -31,12 +30,12 @@ actor EncryptedAudioCache {
     // MARK: - Properties
 
     private static let logger = Logger(
-        subsystem: "com.feelingmindful.meditation-audio",
+        subsystem: "expo.modules.meditationaudio",
         category: "EncryptedAudioCache"
     )
     private let urlSession: URLSession
     private let fileManager = FileManager.default
-    private let keychainService = "com.feelingmindful.audiocache"
+    private let keychainService = "expo.modules.meditationaudio.cache"
     private let keychainAccount = "encryption-key"
 
     /// The protection class for cache files and their directory.

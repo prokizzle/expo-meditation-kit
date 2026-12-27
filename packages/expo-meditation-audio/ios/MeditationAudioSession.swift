@@ -19,7 +19,7 @@ final class MeditationAudioSession: AudioSessionControlling {
 
     static let shared = MeditationAudioSession()
 
-    private static let logger = Logger(subsystem: "com.feelingmindful.meditation-audio", category: "AudioSession")
+    private static let logger = Logger(subsystem: "expo.modules.meditationaudio", category: "AudioSession")
 
     private var owners: Set<Owner> = []
     private var observers: [NSObjectProtocol] = []

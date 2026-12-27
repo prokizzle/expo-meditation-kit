@@ -107,7 +107,7 @@ class MeditationAudioModule : Module(), EngineListener {
 
     Function("setAmbientVolume") { volume: Double -> ambient?.volume = volume.toFloat() }
 
-    AsyncFunction("requestHealthKitAuthorization") { promise: Promise ->
+    AsyncFunction("requestHealthAuthorization") { promise: Promise ->
       moduleScope.launch { promise.resolve(requestHealthAuthorization()) }
     }
   }

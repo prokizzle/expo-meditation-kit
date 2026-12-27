@@ -13,6 +13,9 @@
       ],
       "@prokizzle/meditation-health": [
         "../meditation-health/src/index.ts"
+      ],
+      "@prokizzle/expo-meditation-audio": [
+        "../expo-meditation-audio/src/index.ts"
       ]
     }
   },
@@ -30,6 +33,9 @@
     },
     {
       "path": "../meditation-health"
+    },
+    {
+      "path": "../expo-meditation-audio"
     }
   ]
 }

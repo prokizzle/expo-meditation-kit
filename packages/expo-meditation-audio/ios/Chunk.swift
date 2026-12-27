@@ -1,6 +1,5 @@
 //
 //  Chunk.swift
-//  FeelingMindful
 //
 //  Audio chunk entity for composable meditation content.
 //

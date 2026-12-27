@@ -38,7 +38,7 @@ class EncryptedAudioCache(context: Context) {
   }
 
   companion object {
-    private const val KEY_ALIAS = "com.feelingmindful.audiocache"
+    private const val KEY_ALIAS = "expo.modules.meditationaudio.cache"
     private const val TRANSFORMATION = "AES/GCM/NoPadding"
     private const val GCM_TAG_BITS = 128
     private const val GCM_IV_BYTES = 12

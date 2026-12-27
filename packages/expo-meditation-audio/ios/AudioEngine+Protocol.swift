@@ -1,6 +1,5 @@
 //
 //  AudioEngine+Protocol.swift
-//  FeelingMindful
 //
 //  AudioEngine protocol and error types.
 //

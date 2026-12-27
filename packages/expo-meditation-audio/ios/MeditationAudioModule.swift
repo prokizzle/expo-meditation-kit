@@ -50,7 +50,7 @@ public final class MeditationAudioModule: Module {
     /// Bumped by every startAmbient and stopAmbient, so a stale fade-out release is skipped.
     @MainActor private var ambientGeneration = 0
     @MainActor private let healthKit = HealthKitWriter()
-    private static let logger = Logger(subsystem: "com.feelingmindful.meditation-audio", category: "Module")
+    private static let logger = Logger(subsystem: "expo.modules.meditationaudio", category: "Module")
 
     // swiftlint:disable function_body_length
     public func definition() -> ModuleDefinition {
@@ -101,7 +101,7 @@ public final class MeditationAudioModule: Module {
         // Request HealthKit permission to write mindful sessions. iOS only
         // shows the system sheet the first time per install; subsequent
         // calls just return the cached status.
-        AsyncFunction("requestHealthKitAuthorization") { () -> Bool in
+        AsyncFunction("requestHealthAuthorization") { () -> Bool in
             let healthKit = await MainActor.run { self.healthKit }
             return await healthKit.requestAuthorization()
         }
@@ -301,7 +301,7 @@ public final class MeditationAudioModule: Module {
     }
 
     /// When access has not been decided yet, HealthKitWriter keeps this session and writes it
-    /// once requestHealthKitAuthorization is granted (the app asks right after a first finish).
+    /// once requestHealthAuthorization is granted (the app asks right after a first finish).
     @MainActor
     private func scheduleHealthKitWrite(writeFlag: Bool, start: Date?, syncId: String?) {
         guard writeFlag, let start else { return }

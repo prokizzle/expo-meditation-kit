@@ -1,6 +1,5 @@
 //
 //  AudioEngine+Mock.swift
-//  FeelingMindful
 //
 //  Mock audio engine and inert session services for testing and previews.
 //

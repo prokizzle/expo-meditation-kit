@@ -12,7 +12,7 @@ import UIKit
 
 @MainActor
 final class SessionNowPlaying: NowPlayingPublishing {
-    private static let logger = Logger(subsystem: "com.feelingmindful.meditation-audio", category: "NowPlaying")
+    private static let logger = Logger(subsystem: "expo.modules.meditationaudio", category: "NowPlaying")
 
     private var info: [String: Any] = [:]
     private var artworkURL: URL?

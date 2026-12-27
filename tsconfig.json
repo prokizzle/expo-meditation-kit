@@ -3,6 +3,9 @@
   "include": [],
   "references": [
     {
+      "path": "packages/expo-meditation-audio"
+    },
+    {
       "path": "packages/meditation-catalog"
     },
     {

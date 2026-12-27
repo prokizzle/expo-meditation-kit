@@ -15,7 +15,7 @@ import UIKit
 final class NowPlayingArtwork: @unchecked Sendable {
     static let shared = NowPlayingArtwork()
 
-    private static let logger = Logger(subsystem: "com.feelingmindful.meditation-audio", category: "Artwork")
+    private static let logger = Logger(subsystem: "expo.modules.meditationaudio", category: "Artwork")
     private let memory = NSCache<NSString, UIImage>()
     private let urlSession: URLSession
     private let directory: URL

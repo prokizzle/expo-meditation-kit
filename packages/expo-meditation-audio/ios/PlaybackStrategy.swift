@@ -1,6 +1,5 @@
 //
 //  PlaybackStrategy.swift
-//  FeelingMindful
 //
 //  Strategy protocol for playing meditation audio content.
 //
