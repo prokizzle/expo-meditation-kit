@@ -5,7 +5,7 @@ const URL = 'https://example-content.web.app/catalog.json';
 const doc = {
   schema: 1, catalog: 'example', generated_at: 'now',
   meditations: [
-    { id: 'm1', title: 'Settle', theme: 'ground', has_chunks: true, duration: 300, audio_url: null, cover_asset: 'covers/aa.png', mantra: null, author: 'Teacher', ambient_url: null, ambient_label: null },
+    { id: 'm1', title: 'Settle', theme: 'ground', has_chunks: true, duration: 300, audio_url: null, cover_asset: 'covers/aa.png', mantra: null, author: 'Test Teacher', ambient_url: null, ambient_label: null },
     { id: 'm2', title: 'Whole', theme: 'rest', has_chunks: false, duration: 420, audio_url: 'audio/m2.mp3', cover_asset: null, mantra: 'ease', author: null, ambient_url: null, ambient_label: null },
   ],
   chunks: [
@@ -16,7 +16,7 @@ const doc = {
     { id: 'k2', title: 'Week two', meditation_ids: ['m2'], description: null, cover_asset: null, sort_order: 2, published_at: '2026-10-08T00:00:00Z' },
     { id: 'k1', title: 'Week one', meditation_ids: ['m1'], description: 'Start here', cover_asset: 'covers/k1.png', sort_order: 1, published_at: '2026-10-01T00:00:00Z' },
   ],
-  talks: [{ id: 't1', title: 'Why', author: 'Teacher', duration: 90, audio_url: 'audio/33.mp3', cover_asset: null }],
+  talks: [{ id: 't1', title: 'Why', author: 'Test Teacher', duration: 90, audio_url: 'audio/33.mp3', cover_asset: null }],
   course_sessions: [
     { id: 's2', course_id: 'k1', order_index: 1, title: 'Day 2', description: null, talk_id: null, meditation_id: 'm1', notice: '', cover_asset: null },
     { id: 's1', course_id: 'k1', order_index: 0, title: 'Day 1', description: 'First', talk_id: 't1', meditation_id: 'm1', notice: 'Sit', cover_asset: 'covers/bb.png' },
