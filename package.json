@@ -15,7 +15,9 @@
     "build": "npm run build --workspaces --if-present",
     "gen:tones": "node scripts/gen-tones.mjs",
     "android:unit": "cd apps/example && npx expo prebuild -p android --no-install --clean && cd android && ./gradlew :prokizzle-expo-meditation-audio:testDebugUnitTest :prokizzle-expo-meditation-player:testDebugUnitTest",
-    "ios:build": "cd apps/example && npx expo prebuild -p ios --clean && cd ios && pod install && xcodebuild -workspace MeditationKitExample.xcworkspace -scheme MeditationKitExample -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build"
+    "ios:build": "cd apps/example && npx expo prebuild -p ios --clean && cd ios && pod install && xcodebuild -workspace MeditationKitExample.xcworkspace -scheme MeditationKitExample -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build",
+    "check:brand": "node scripts/check-brand.mjs",
+    "test:scripts": "node --test 'scripts/*.test.mjs'"
   },
   "devDependencies": {
     "@babel/core": "^7.29.7",

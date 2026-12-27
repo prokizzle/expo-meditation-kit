@@ -1,0 +1,52 @@
+# @prokizzle/meditation-playback
+
+Headless playback manager and persisted state for Expo meditation apps. It owns the audio engine's lifecycle, so audio survives navigation. Every app service (storage, error reporting, app lifecycle, ids) is injected, so the library imports no backend SDK.
+
+## Install
+
+```sh
+npx expo install @prokizzle/meditation-playback zustand reselect
+```
+
+No config plugin. Requires React 19.3.0. Pair it with `@prokizzle/expo-meditation-audio`, whose module satisfies the `AudioEngine` interface as is.
+
+## Usage
+
+```ts
+import { MeditationAudio } from '@prokizzle/expo-meditation-audio';
+import { createPlaybackManager, createPlaybackStore } from '@prokizzle/meditation-playback';
+
+const storage = {
+  getItem: (key: string) => myStorage.getItem(key),
+  setItem: (key: string, value: string) => myStorage.setItem(key, value),
+  removeItem: (key: string) => myStorage.removeItem(key),
+};
+
+const manager = createPlaybackManager({
+  engine: MeditationAudio,
+  store: createPlaybackStore(storage),
+  storage,
+  env: {
+    isActive: () => AppState.currentState === 'active',
+    onceActive: (cb) => {
+      const sub = AppState.addEventListener('change', (s) => {
+        if (s === 'active') {
+          sub.remove();
+          cb();
+        }
+      });
+    },
+    nativeKeepsPendingSession: () => Platform.OS === 'ios',
+  },
+  randomId: () => crypto.randomUUID(),
+  // reporter: optional { captureException, breadcrumb }; omitted, errors go nowhere.
+});
+
+await manager.loadSession({ lessonId, snapshot, chunks, targetDurationMs, metadata, autoplay: true });
+```
+
+Check the exported `KeyValueStorage` and `PlaybackManagerDeps` types for the exact shapes.
+
+## License
+
+AGPL-3.0-only. Copyright Nick Prokesch.
