@@ -1,13 +1,13 @@
-import type { SessionMetadata } from '@feelingmindful/meditation-audio';
 import { isArtworkUrl } from './artworkUrl';
+import type { SessionMetadata } from './engine';
 
 /**
- * The metadata handed to the native engine with a session. A talk (SAT-130, Example) sets
+ * The metadata handed to the native engine with a session. A talk sets
  * `writeHealthKit: false`: both engines skip the mindful-minutes write on finish when it is false
  * (iOS scheduleHealthKitWrite, Android onFinished), and default to writing when it is absent, so a
- * meditation, and all of BecomingOne, is unchanged.
+ * meditation, and every app without talks, is unchanged.
  *
- * `artworkUrl` is the signed session cover (https or file URL). The engines download and cache it
+ * `artworkUrl` is the resolved session cover (https or file URL). The engines download and cache it
  * for the lock screen and fall back to the app icon when it is absent or fails to load.
  */
 export function sessionMetadataFor(args: {

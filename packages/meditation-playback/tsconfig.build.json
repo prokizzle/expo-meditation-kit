@@ -1,0 +1,22 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "composite": false,
+    "emitDeclarationOnly": false,
+    "noEmit": true,
+    "rootDir": "src",
+    "ignoreDeprecations": "6.0",
+    "types": [],
+    "paths": {}
+  },
+  "include": [
+    "src"
+  ],
+  "exclude": [
+    "src/**/*.test.ts",
+    "src/testing",
+    "build",
+    "dist",
+    "node_modules"
+  ]
+}

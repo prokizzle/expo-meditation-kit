@@ -1,5 +1,5 @@
 import { ChunkResolveError, resolveChunkSpecs } from './resolveChunkSpecs';
-import type { Chunk } from '../firebase';
+import type { Chunk } from '@prokizzle/meditation-catalog';
 
 const chunk = (id: string, order: number, audioUrl = `storage://b/${id}.mp3`): Chunk => ({
   id,

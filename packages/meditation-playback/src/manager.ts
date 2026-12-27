@@ -1,4 +1,5 @@
-// PlaybackManager — module-level singleton that owns the SDK lifecycle.
+// PlaybackManager: owns the audio engine's lifecycle. An app makes one with createPlaybackManager
+// and keeps it for the life of the process.
 //
 // Before this file existed, the Player route owned `prepare()` /
 // subscriptions via the usePlayback hook, and the route's cleanup tore
@@ -9,86 +10,52 @@
 // playing, the Library MiniPlayer can pause without reopening the
 // player, and the Home Continue row is a re-bind point, not a re-mount.
 
-import * as Sentry from '@sentry/react-native';
-import * as Crypto from 'expo-crypto';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import {
-  MeditationAudio,
-  type ChunkSpec,
-  type SessionMetadata,
-} from '@feelingmindful/meditation-audio';
-import { usePlaybackStore, type NowPlayingSnapshot } from './store';
-import { playbackLog } from './log';
-import { isLoadedSessionReusable } from './utils/sessionReuse';
-import { redactUrl } from './redactUrl';
+import { createHealthPrompt, type HealthPrompt, type MindfulWindow } from '@prokizzle/meditation-health';
+import type { PlaybackManagerDeps, PlaybackReporter } from './deps';
+import type { AudioEngine, ChunkSpec } from './engine';
+import { createPlaybackLog, type PlaybackLog } from './log';
 import { nativeFailureMessage, toPlaybackState } from './nativeState';
-import { createHealthKitPrompt, type MindfulWindow } from './healthPrompt';
-import { isAppActive, onceAppActive } from './appForeground';
-import { nativeKeepsPendingSession } from './healthPendingAuthority';
+import { redactUrl } from './redactUrl';
 import { chunkStartFraction } from './sessionLength';
+import type { FinishedListener, LoadSessionArgs, PlaybackManager, RetargetArgs } from './managerApi';
+import type { NowPlayingSnapshot, PlaybackStore } from './store';
+import { isLoadedSessionReusable } from './utils/sessionReuse';
+
+export type { FinishedListener, LoadSessionArgs, PlaybackManager, RetargetArgs } from './managerApi';
 
 const DEFAULT_AMBIENT_VOLUME = 0.3;
 
 type MindfulWriter = (window: MindfulWindow) => Promise<unknown>;
 
 /**
- * The native module's JS-callable mindful-session write, when this build has one. No shipped build
- * does yet: native writes the sample itself at a natural finish. On iOS, native also keeps a
- * session that finished before access was decided and writes it on the grant, so the JS backlog is
- * off there (nativeKeepsPendingSession). Elsewhere, until a build adds
+ * The engine's JS-callable mindful-session write, when this build has one. No shipped build does
+ * yet: native writes the sample itself at a natural finish. On iOS, native also keeps a session
+ * that finished before access was decided and writes it on the grant, so the JS backlog is off
+ * there (nativeKeepsPendingSession). Elsewhere, until a build adds
  * `writeMindfulSession(startMs, endMs, id)`, the session that prompted the request is kept in
- * AsyncStorage (HEALTH_PENDING_SESSIONS_KEY) and written by the first build that has it.
+ * storage (HEALTH_PENDING_SESSIONS_KEY) and written by the first build that has it.
  */
-function nativeMindfulWriter(): MindfulWriter | undefined {
-  const write = (MeditationAudio as { writeMindfulSession?: (startMs: number, endMs: number, id: string) => Promise<unknown> })
-    .writeMindfulSession;
+function nativeMindfulWriter(engine: AudioEngine): MindfulWriter | undefined {
+  const write = engine.writeMindfulSession;
   if (typeof write !== 'function') return undefined;
-  return (w) => write.call(MeditationAudio, w.startMs, w.endMs, w.id);
+  return (w) => write.call(engine, w.startMs, w.endMs, w.id);
+}
+
+/** The mindful-minutes prompt the manager uses when the app passes none. */
+function defaultHealthPrompt(deps: PlaybackManagerDeps): HealthPrompt {
+  return createHealthPrompt({
+    storage: deps.storage,
+    request: () => deps.engine.requestHealthAuthorization(),
+    isActive: () => deps.env.isActive(),
+    onceActive: (cb) => deps.env.onceActive(cb),
+    writeSession: nativeMindfulWriter(deps.engine),
+    nativeKeepsPending: deps.env.nativeKeepsPendingSession(),
+  });
 }
 
 function clamp01(value: number): number {
   if (Number.isNaN(value)) return 0;
   return Math.max(0, Math.min(1, value));
-}
-
-/**
- * Told when a session finishes on its own: the finished lesson, and that session's own snapshot
- * (null when the engine holds no session), never the store's nowPlaying, which may already name
- * the next session.
- */
-export type FinishedListener = (lessonId: string | null, session: NowPlayingSnapshot | null) => void;
-
-interface LoadArgs {
-  lessonId: string;
-  // The route passes a snapshot WITHOUT a clientSessionId — the manager
-  // mints a stable one here at load so every loaded session is idempotent
-  // and the caller stays unchanged.
-  snapshot: Omit<NowPlayingSnapshot, 'clientSessionId'>;
-  chunks: readonly ChunkSpec[];
-  targetDurationMs: number;
-  metadata: SessionMetadata;
-  /**
-   * Start playing as soon as the session is prepared. Applies only to a fresh prepare: a
-   * re-bind of the session already loaded (the player reopened from the mini player) keeps
-   * its play/pause state.
-   */
-  autoplay?: boolean;
-  /**
-   * Signs the session's audio again and returns fresh chunks (SAT-126). Given only when the
-   * audio is signed per session. On a failure the manager calls it once per session, prepares
-   * again and resumes at the prior position, playing if it was playing.
-   */
-  resign?: () => Promise<readonly ChunkSpec[]>;
-}
-
-/** A new length for the session already loaded (SAT-144). */
-interface RetargetArgs {
-  lessonId: string;
-  targetDurationMs: number;
-  /** The snapshot's new length, for the scrubber and the mini player. */
-  totalSeconds: number;
-  /** The chosen length; omitted plays as recorded. */
-  sessionMinutes?: number;
 }
 
 /** Where a fresh prepare starts and whether it plays. */
@@ -102,7 +69,16 @@ interface StartPlan {
 const LAST_PROGRESS_WRITE_MS = 5000;
 const SEEK_PROGRESS_SETTLE_MS = 750;
 
-class PlaybackManager {
+class SessionManager implements PlaybackManager {
+  private readonly engine: AudioEngine;
+  private readonly store: PlaybackStore;
+  private readonly reporter: PlaybackReporter | undefined;
+  private readonly randomId: () => string;
+  private readonly clock: (() => number) | undefined;
+  private readonly log: PlaybackLog;
+  /** The mindful-minutes permission, asked after the first meditation finishes (never on open). */
+  private readonly healthPrompt: HealthPrompt;
+
   private currentLessonId: string | null = null;
   private listenersAttached = false;
   private ambientUrl: string | null = null;
@@ -122,13 +98,13 @@ class PlaybackManager {
   private pendingSeekUntil = 0;
   private finishedListeners = new Set<FinishedListener>();
   /**
-   * The snapshot of the session the engine holds, set together with currentLessonId (SAT-130).
+   * The snapshot of the session the engine holds, set together with currentLessonId.
    * The store's nowPlaying is replaced as soon as a new load starts, before the outgoing session
    * stops, so a finish must carry this one instead.
    */
   private currentSession: NowPlayingSnapshot | null = null;
   /** The load the engine holds, kept so a failure can prepare it again with re-signed audio. */
-  private currentLoad: LoadArgs | null = null;
+  private currentLoad: LoadSessionArgs | null = null;
   /** True once the current session used its one re-sign; reset by each new loadSession. */
   private resignUsed = false;
   /** True while a re-sign and its prepare run; failures meanwhile belong to the old session. */
@@ -141,23 +117,37 @@ class PlaybackManager {
    */
   private sessionStartedAt: number | null = null;
 
-  /** The mindful-minutes permission, asked after the first meditation finishes (never on open). */
-  private readonly healthPrompt = createHealthKitPrompt({
-    storage: AsyncStorage,
-    request: () => MeditationAudio.requestHealthKitAuthorization(),
-    isActive: isAppActive,
-    onceActive: onceAppActive,
-    writeSession: nativeMindfulWriter(),
-    nativeKeepsPending: nativeKeepsPendingSession(),
-  });
+  constructor(deps: PlaybackManagerDeps) {
+    this.engine = deps.engine;
+    this.store = deps.store;
+    this.reporter = deps.reporter;
+    this.randomId = deps.randomId;
+    this.clock = deps.now;
+    this.log = createPlaybackLog(deps.reporter);
+    this.healthPrompt = deps.health ?? defaultHealthPrompt(deps);
+  }
+
+  /** Epoch ms from the injected clock, else Date.now (read at each call). */
+  private now(): number {
+    return this.clock ? this.clock() : Date.now();
+  }
+
+  /** Sends an error to the reporter, if any. A failing reporter never breaks playback. */
+  private report(err: unknown, ctx: { tags: Record<string, string>; extra?: Record<string, unknown> }): void {
+    try {
+      this.reporter?.captureException(err, ctx);
+    } catch {
+      // Reporting is best effort.
+    }
+  }
 
   /**
    * A decode or load failure the engine could not recover from after its own retry. Reported
    * here because it arrives as an event, not as a rejected call: without this it never reaches
-   * Sentry. The player shows its error state from the store.
+   * the reporter. The player shows its error state from the store.
    */
   private reportNativeFailure(state: string, message: string | undefined): void {
-    Sentry.captureException(new Error(nativeFailureMessage(message)), {
+    this.report(new Error(nativeFailureMessage(message)), {
       tags: { area: 'playback', stage: 'native' },
       extra: { lessonId: this.currentLessonId, nativeState: state },
     });
@@ -184,14 +174,14 @@ class PlaybackManager {
   private attachListeners(): void {
     if (this.listenersAttached) return;
     this.listenersAttached = true;
-    MeditationAudio.addStateListener(({ state, message }) => {
+    this.engine.addStateListener(({ state, message }) => {
       const next = toPlaybackState(state);
       if (next === null) {
         // A state this bundle does not know (a newer native build): leave the session alone.
-        playbackLog('info', `state → ${state} (unknown, ignored)`, { lessonId: this.currentLessonId });
+        this.log('info', `state → ${state} (unknown, ignored)`, { lessonId: this.currentLessonId });
         return;
       }
-      playbackLog(next === 'failed' ? 'error' : 'info', `state → ${state}`, {
+      this.log(next === 'failed' ? 'error' : 'info', `state → ${state}`, {
         lessonId: this.currentLessonId,
         ...(message ? { message } : {}),
       });
@@ -200,17 +190,17 @@ class PlaybackManager {
         return;
       }
       if (next === 'playing' && this.sessionStartedAt === null && this.currentLoad) {
-        this.sessionStartedAt = Date.now();
+        this.sessionStartedAt = this.now();
       }
       if (next === 'playing' || next === 'paused') this.wasPlaying = next === 'playing';
-      usePlaybackStore.setState({
+      this.store.setState({
         playbackState: next,
         isPlaying: next === 'playing',
       });
     });
-    MeditationAudio.addProgressListener(({ fraction }) => {
+    this.engine.addProgressListener(({ fraction }) => {
       const clamped = clamp01(fraction);
-      const now = Date.now();
+      const now = this.now();
       if (this.pendingSeekFraction != null) {
         const seekSettled = Math.abs(clamped - this.pendingSeekFraction) < 0.01;
         const seekExpired = now >= this.pendingSeekUntil;
@@ -218,15 +208,15 @@ class PlaybackManager {
         this.pendingSeekFraction = null;
         this.pendingSeekUntil = 0;
       }
-      usePlaybackStore.setState({ progress: clamped });
+      this.store.setState({ progress: clamped });
       // Throttled persist write so the Continue row can resume after
       // a relaunch. Persist middleware flushes only the partialize
-      // slots, so this hits AsyncStorage once per write — not once
+      // slots, so this hits storage once per write — not once
       // per progress tick.
       if (now - this.lastProgressWriteAt > LAST_PROGRESS_WRITE_MS) {
         this.lastProgressWriteAt = now;
         const lessonId = this.currentLessonId;
-        usePlaybackStore.setState((s) => ({
+        this.store.setState((s) => ({
           lastProgress: clamped,
           lastProgressByLesson: lessonId
             ? { ...s.lastProgressByLesson, [lessonId]: clamped }
@@ -234,15 +224,15 @@ class PlaybackManager {
         }));
       }
     });
-    MeditationAudio.addFinishedListener(() => {
+    this.engine.addFinishedListener(() => {
       const finishedLessonId = this.currentLessonId;
       const finishedSession = this.currentSession;
       const window = this.finishedWindow(finishedSession);
-      playbackLog('info', 'finished', { lessonId: finishedLessonId });
+      this.log('info', 'finished', { lessonId: finishedLessonId });
       // Natural completion → wipe the persisted resume position for the
       // finished lesson so the Continue row offers a fresh start.
       // OTHER lessons' entries are untouched.
-      usePlaybackStore.setState((s) => {
+      this.store.setState((s) => {
         const next = { ...s.lastProgressByLesson };
         if (finishedLessonId) delete next[finishedLessonId];
         return { lastProgress: 0, lastProgressByLesson: next };
@@ -265,15 +255,15 @@ class PlaybackManager {
   private finishedWindow(session: NowPlayingSnapshot | null): MindfulWindow | null {
     const startMs = this.sessionStartedAt;
     if (!session || startMs === null) return null;
-    return { id: session.clientSessionId, startMs, endMs: Date.now() };
+    return { id: session.clientSessionId, startMs, endMs: this.now() };
   }
 
   private async ensureStoreHydrated(): Promise<void> {
-    if (usePlaybackStore.getState().hasHydrated) return;
+    if (this.store.getState().hasHydrated) return;
     // Subscribe to the hydration callback if the persist middleware
     // hasn't fired it yet. Once `hasHydrated` flips, resolve.
     await new Promise<void>((resolve) => {
-      const unsub = usePlaybackStore.subscribe((state, prev) => {
+      const unsub = this.store.subscribe((state, prev) => {
         if (state.hasHydrated && !prev.hasHydrated) {
           unsub();
           resolve();
@@ -281,23 +271,23 @@ class PlaybackManager {
       });
       // Race-safety: if hydration finished between our initial check
       // and the subscribe call, resolve immediately.
-      if (usePlaybackStore.getState().hasHydrated) {
+      if (this.store.getState().hasHydrated) {
         unsub();
         resolve();
       }
     });
   }
 
-  async loadSession(args: LoadArgs): Promise<void> {
+  async loadSession(args: LoadSessionArgs): Promise<void> {
     this.attachListeners();
-    playbackLog('info', 'loadSession', {
+    this.log('info', 'loadSession', {
       lessonId: args.lessonId,
       chunkCount: args.chunks.length,
       targetDurationMs: args.targetDurationMs,
       currentLessonId: this.currentLessonId,
     });
 
-    // Wait for the persist middleware to finish reading AsyncStorage.
+    // Wait for the persist middleware to finish reading storage.
     // Without this, a cold-launch tap on the Continue row reads the
     // default `lastProgress: 0` instead of the persisted resume value
     // and the SDK silently starts from chunk 1 — the user never
@@ -314,7 +304,7 @@ class PlaybackManager {
     // the entry for B doesn't touch A's saved position. The top-level
     // lastProgress mirrors the current session's entry for the
     // surfaces that read it (MiniPlayer / Continue / Home).
-    const store = usePlaybackStore.getState();
+    const store = this.store.getState();
     const persistedLastProgress = store.lastProgressByLesson[args.lessonId] ?? 0;
     const shouldResume = persistedLastProgress > 0;
     const resumeProgress = shouldResume ? persistedLastProgress : 0;
@@ -337,8 +327,8 @@ class PlaybackManager {
       this.inFlightLessonId,
     );
     const existingId = sameLessonActive ? store.nowPlaying?.clientSessionId : undefined;
-    const clientSessionId = existingId && existingId.length > 0 ? existingId : Crypto.randomUUID();
-    usePlaybackStore.setState({
+    const clientSessionId = existingId && existingId.length > 0 ? existingId : this.randomId();
+    this.store.setState({
       nowPlaying: { ...args.snapshot, clientSessionId },
     });
 
@@ -352,9 +342,9 @@ class PlaybackManager {
     this.inFlightLessonId = args.lessonId;
 
     if (this.currentLessonId) {
-      await MeditationAudio.stop().catch(() => {});
+      await this.engine.stop().catch(() => {});
       // Stop ambient playback for the outgoing lesson only. Do not
-      // clearAvailability here — expo-router reuses this Player route
+      // clearAvailability here — a router may reuse the player screen
       // when switching lessons, so setAmbientUrl is not guaranteed to
       // run again unless the player effects key off `id`. Clearing
       // availability races with that republication and leaves the
@@ -367,7 +357,7 @@ class PlaybackManager {
     this.currentLessonId = args.lessonId;
     this.currentSession = { ...args.snapshot, clientSessionId };
     // The session id rides along so native stamps it on the mindful sample (dedupe on rewrite).
-    const load: LoadArgs = { ...args, metadata: { ...args.metadata, sessionId: clientSessionId } };
+    const load: LoadSessionArgs = { ...args, metadata: { ...args.metadata, sessionId: clientSessionId } };
     this.currentLoad = load;
     this.resignUsed = false;
     this.recovering = false;
@@ -378,7 +368,7 @@ class PlaybackManager {
     this.pendingSeekUntil = 0;
     // Fresh lesson starts at zero; same lesson after relaunch preserves
     // its resume point, including if prepare fails.
-    usePlaybackStore.setState({
+    this.store.setState({
       progress: resumeProgress,
       lastProgress: resumeProgress,
       playbackState: 'loading',
@@ -386,7 +376,7 @@ class PlaybackManager {
     this.lastProgressWriteAt = 0;
 
     try {
-      playbackLog('info', 'prepare:start', {
+      this.log('info', 'prepare:start', {
         lessonId: args.lessonId,
         shouldResume,
         resumeProgress,
@@ -411,30 +401,30 @@ class PlaybackManager {
    * Prepares `args` and starts it per `plan`. A rejected prepare is reported, then retried once
    * with re-signed audio when the load allows it; otherwise the session shows as failed.
    */
-  private async prepareAndStart(args: LoadArgs, generation: number, plan: StartPlan): Promise<void> {
+  private async prepareAndStart(args: LoadSessionArgs, generation: number, plan: StartPlan): Promise<void> {
     try {
-      await MeditationAudio.prepare([...args.chunks], args.targetDurationMs, args.metadata);
+      await this.engine.prepare([...args.chunks], args.targetDurationMs, args.metadata);
       if (!this.owns(generation, args.lessonId)) return;
       this.isPrepared = true;
       // A recovery is over once its prepare succeeds: a failure during the resume seek or play is
       // a new failure of the recovered session, reported and handled, not one of the old session.
       this.recovering = false;
-      playbackLog('info', 'prepare:ok', { lessonId: args.lessonId });
+      this.log('info', 'prepare:ok', { lessonId: args.lessonId });
       if (plan.resumeAt !== null && plan.resumeAt > 0) this.seek(plan.resumeAt);
       // Checked again right before playing: a stop or a newer load in between must not have this
       // start audio for a session it no longer owns.
       if (plan.play && this.owns(generation, args.lessonId)) await this.play();
     } catch (err) {
-      playbackLog('error', 'prepare:FAILED', {
+      this.log('error', 'prepare:FAILED', {
         lessonId: args.lessonId,
         error: err instanceof Error ? err.message : String(err),
       });
       // A newer loadSession (or a stop) may have started meanwhile. Only the owner cleans up;
       // otherwise the cleanup would clobber the concurrent session's audio and store state.
       if (!this.owns(generation, args.lessonId)) return;
-      // Surface the failure to Sentry — every silent catch here was
+      // Surface the failure to the reporter: every silent catch here was
       // making playback errors invisible in production.
-      Sentry.captureException(err, {
+      this.report(err, {
         tags: { area: 'playback', stage: 'prepare' },
         extra: {
           lessonId: args.lessonId,
@@ -468,7 +458,7 @@ class PlaybackManager {
     // load failure (next attempt should find the rain toggle still
     // configured).
     const ambientStopped = this.stopAmbientLayer();
-    usePlaybackStore.setState({
+    this.store.setState({
       playbackState: 'failed',
       isPlaying: false,
       ambientOn: false,
@@ -487,7 +477,7 @@ class PlaybackManager {
    * session as well.
    */
   private async recover(): Promise<void> {
-    const progress = usePlaybackStore.getState().progress;
+    const progress = this.store.getState().progress;
     const resumeAt = typeof progress === 'number' ? progress : null;
     await this.resignAndRestart(this.loadGeneration, { resumeAt, play: this.wasPlaying });
   }
@@ -502,19 +492,19 @@ class PlaybackManager {
     this.resignUsed = true;
     this.recovering = true;
     this.isPrepared = false;
-    playbackLog('info', 'resign: failed session, signing again', { lessonId: load.lessonId });
-    usePlaybackStore.setState({ playbackState: 'loading', isPlaying: false });
+    this.log('info', 'resign: failed session, signing again', { lessonId: load.lessonId });
+    this.store.setState({ playbackState: 'loading', isPlaying: false });
     let chunks: readonly ChunkSpec[];
     try {
       chunks = await load.resign();
     } catch (err) {
-      playbackLog('error', 'resign: failed', { error: err instanceof Error ? err.message : String(err) });
+      this.log('error', 'resign: failed', { error: err instanceof Error ? err.message : String(err) });
       if (this.owns(generation, load.lessonId)) await this.failSession();
       return;
     }
     if (!this.owns(generation, load.lessonId)) return;
     // `resume` tells native this is the same session: it keeps its start when the chunks match.
-    const next: LoadArgs = { ...load, chunks, metadata: { ...load.metadata, resume: true } };
+    const next: LoadSessionArgs = { ...load, chunks, metadata: { ...load.metadata, resume: true } };
     this.currentLoad = next;
     try {
       await this.prepareAndStart(next, generation, plan);
@@ -524,7 +514,7 @@ class PlaybackManager {
   }
 
   /**
-   * Changes the length of the session already loaded (SAT-144): prepares it again at
+   * Changes the length of the session already loaded: prepares it again at
    * `targetDurationMs` and resumes at the start of the chunk the listener was in, playing if it
    * was playing. It stays the same session: the clientSessionId and the JS mindful window's start
    * are kept, and the prepare is marked `resume` with the same chunks, so native keeps its start
@@ -540,7 +530,7 @@ class PlaybackManager {
       load.chunks.map((c) => c.durationMs),
       load.targetDurationMs,
       args.targetDurationMs,
-      usePlaybackStore.getState().progress,
+      this.store.getState().progress,
     );
     const generation = this.loadGeneration + 1;
     this.loadGeneration = generation;
@@ -551,7 +541,7 @@ class PlaybackManager {
       sessionMinutes: args.sessionMinutes,
     };
     this.currentSession = nextSession;
-    const next: LoadArgs = {
+    const next: LoadSessionArgs = {
       ...load,
       targetDurationMs: args.targetDurationMs,
       metadata: { ...load.metadata, resume: true },
@@ -560,8 +550,8 @@ class PlaybackManager {
     this.isPrepared = false;
     this.pendingSeekFraction = null;
     this.pendingSeekUntil = 0;
-    playbackLog('info', 'retarget', { lessonId: args.lessonId, targetDurationMs: args.targetDurationMs, resumeAt });
-    usePlaybackStore.setState((s) => ({
+    this.log('info', 'retarget', { lessonId: args.lessonId, targetDurationMs: args.targetDurationMs, resumeAt });
+    this.store.setState((s) => ({
       nowPlaying: s.nowPlaying?.clientSessionId === session.clientSessionId ? nextSession : s.nowPlaying,
       playbackState: 'loading',
       isPlaying: false,
@@ -574,26 +564,26 @@ class PlaybackManager {
 
   async play(): Promise<void> {
     try {
-      await MeditationAudio.play();
+      await this.engine.play();
     } catch {
       // SDK reports the failure via its state listener.
     }
   }
 
   pause(): void {
-    MeditationAudio.pause();
+    this.engine.pause();
   }
 
   /**
    * The chunks of `lessonId`'s session when the engine holds it in progress, as loadSession would
    * reuse it; otherwise undefined. A reopen reads its composition from here, bell included, so a
-   * setting changed since never shows a length the audio does not have (review of #1225).
+   * setting changed since never shows a length the audio does not have.
    */
   loadedChunks(lessonId: string): readonly ChunkSpec[] | undefined {
     const reusable = isLoadedSessionReusable(
       this.currentLessonId,
       lessonId,
-      usePlaybackStore.getState().playbackState,
+      this.store.getState().playbackState,
       this.inFlightLessonId,
     );
     return reusable ? this.currentLoad?.chunks : undefined;
@@ -607,7 +597,7 @@ class PlaybackManager {
     this.stopInFlight = true;
     this.ambientStopRequested = true;
     const stoppedLessonId = this.currentLessonId;
-    await MeditationAudio.stop().catch(() => {});
+    await this.engine.stop().catch(() => {});
     await this.stopAmbientLayer({ clearAvailability: true });
     this.currentLessonId = null;
     this.currentSession = null;
@@ -623,7 +613,7 @@ class PlaybackManager {
     // Continue row + MiniPlayer keep offering a re-enter point — stop
     // is "end this session" not "forget this lesson". Clear the resume
     // entry for the stopped lesson only; other lessons keep theirs.
-    usePlaybackStore.setState((s) => {
+    this.store.setState((s) => {
       const next = { ...s.lastProgressByLesson };
       if (stoppedLessonId) delete next[stoppedLessonId];
       return {
@@ -638,7 +628,7 @@ class PlaybackManager {
   }
 
   async toggle(): Promise<void> {
-    const state = usePlaybackStore.getState().playbackState;
+    const state = this.store.getState().playbackState;
     if (state === 'playing') this.pause();
     else await this.play();
   }
@@ -653,20 +643,20 @@ class PlaybackManager {
   seek(fraction: number): void {
     if (!this.currentLessonId || !this.isPrepared) return;
     const clamped = clamp01(fraction);
-    const now = Date.now();
+    const now = this.now();
     const lessonId = this.currentLessonId;
     this.pendingSeekFraction = clamped;
     this.pendingSeekUntil = now + SEEK_PROGRESS_SETTLE_MS;
     // Mirror into both `lastProgress` (current session) and the
     // per-lesson map so a relaunch or lesson switch resumes from the
     // post-seek position, not the pre-seek one.
-    usePlaybackStore.setState((s) => ({
+    this.store.setState((s) => ({
       progress: clamped,
       lastProgress: clamped,
       lastProgressByLesson: { ...s.lastProgressByLesson, [lessonId]: clamped },
     }));
     this.lastProgressWriteAt = now;
-    MeditationAudio.seek(clamped);
+    this.engine.seek(clamped);
   }
 
   // ── ambient layer ───────────────────────────────────────────────────
@@ -680,7 +670,7 @@ class PlaybackManager {
       }
     }
     // Always flush so a new lesson with the same ambient asset still updates UI.
-    usePlaybackStore.setState({
+    this.store.setState({
       ambientAvailable: Boolean(url),
       ambientOn: this.ambientOn,
     });
@@ -697,19 +687,19 @@ class PlaybackManager {
 
     try {
       if (this.ambientOn) {
-        await MeditationAudio.stopAmbient().catch(() => {});
+        await this.engine.stopAmbient().catch(() => {});
         this.ambientOn = false;
       } else {
         try {
           this.ambientVolume = clamp01(volume);
-          await MeditationAudio.startAmbient(ambientUrl, this.ambientVolume);
+          await this.engine.startAmbient(ambientUrl, this.ambientVolume);
           if (
             this.stopInFlight ||
             this.ambientStopRequested ||
             this.ambientUrl !== ambientUrl ||
             this.ambientGeneration !== ambientGeneration
           ) {
-            await MeditationAudio.stopAmbient().catch(() => {});
+            await this.engine.stopAmbient().catch(() => {});
             this.ambientOn = false;
           } else {
             this.ambientOn = true;
@@ -720,7 +710,7 @@ class PlaybackManager {
       }
     } finally {
       this.ambientToggleInFlight = false;
-      usePlaybackStore.setState({ ambientOn: this.ambientOn });
+      this.store.setState({ ambientOn: this.ambientOn });
     }
   }
 
@@ -730,7 +720,7 @@ class PlaybackManager {
 
   setAmbientVolume(volume: number): void {
     this.ambientVolume = clamp01(volume);
-    MeditationAudio.setAmbientVolume(this.ambientVolume);
+    this.engine.setAmbientVolume(this.ambientVolume);
   }
 
   private async stopAmbientLayer(options: { clearAvailability?: boolean } = {}): Promise<void> {
@@ -739,25 +729,25 @@ class PlaybackManager {
     this.ambientOn = false;
     if (options.clearAvailability) {
       this.ambientUrl = null;
-      usePlaybackStore.setState({ ambientOn: false, ambientAvailable: false });
+      this.store.setState({ ambientOn: false, ambientAvailable: false });
     } else {
-      usePlaybackStore.setState({ ambientOn: false });
+      this.store.setState({ ambientOn: false });
     }
     if (shouldStopAmbient) {
-      await MeditationAudio.stopAmbient().catch(() => {});
+      await this.engine.stopAmbient().catch(() => {});
     }
   }
 
-  // ── HealthKit ───────────────────────────────────────────────────────
+  // ── health ──────────────────────────────────────────────────────────
 
   /**
    * Asks for HealthKit (Health Connect) write access for mindful-minutes samples: Settings'
    * Connect button. iOS shows its sheet only the first time; later calls return the cached
    * status. Otherwise the manager asks once, after the first meditation finishes, never as the
-   * player opens. The SDK writes a sample on natural finish when access is granted and the
+   * player opens. The engine writes a sample on natural finish when access is granted and the
    * session metadata's `writeHealthKit` flag is true (default).
    */
-  async requestHealthKitAuthorization(): Promise<boolean> {
+  async requestHealthAuthorization(): Promise<boolean> {
     return this.healthPrompt.request();
   }
 
@@ -780,4 +770,7 @@ class PlaybackManager {
   }
 }
 
-export const playbackManager = new PlaybackManager();
+/** A playback manager over the app's engine, store and services. */
+export function createPlaybackManager(deps: PlaybackManagerDeps): PlaybackManager {
+  return new SessionManager(deps);
+}

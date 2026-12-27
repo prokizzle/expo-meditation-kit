@@ -1,34 +1,32 @@
-// Playback debug logger — emits to console only in dev builds, plus a
-// Sentry breadcrumb so production issue reports keep the trail.
+// Playback debug logger: a breadcrumb through the injected reporter, so production issue reports
+// keep the trail, plus the console in dev builds only.
 //
-// Sentry breadcrumbs were being duplicated against raw console.log
-// calls at every catch site; this collapses both into one call so
-// instrumentation can't drift.
-
-import * as Sentry from '@sentry/react-native';
+// Breadcrumbs were being duplicated against raw console.log calls at every catch site; this
+// collapses both into one call so instrumentation can't drift.
+import type { PlaybackReporter } from './deps';
 
 type Level = 'debug' | 'info' | 'error';
 
-const SENTRY_LEVEL: Record<Level, 'debug' | 'info' | 'error'> = {
-  debug: 'debug',
-  info: 'info',
-  error: 'error',
-};
+export type PlaybackLog = (level: Level, message: string, data?: Record<string, unknown>) => void;
 
-export function playbackLog(
-  level: Level,
-  message: string,
-  data?: Record<string, unknown>,
-): void {
-  Sentry.addBreadcrumb({
-    category: 'playback',
-    message,
-    level: SENTRY_LEVEL[level],
-    data,
-  });
-  if (__DEV__) {
-    const prefix = `[playback] ${message}`;
-    if (level === 'error') console.error(prefix, data ?? '');
-    else console.log(prefix, data ?? '');
-  }
+// React Native defines __DEV__; elsewhere (Node, tests) it is absent and counts as a release build.
+declare const __DEV__: boolean | undefined;
+
+function isDev(): boolean {
+  return typeof __DEV__ !== 'undefined' && !!__DEV__;
+}
+
+export function createPlaybackLog(reporter?: PlaybackReporter): PlaybackLog {
+  return (level, message, data) => {
+    try {
+      reporter?.breadcrumb(level, message, data);
+    } catch {
+      // A failing reporter must never break playback.
+    }
+    if (isDev()) {
+      const prefix = `[playback] ${message}`;
+      if (level === 'error') console.error(prefix, data ?? '');
+      else console.log(prefix, data ?? '');
+    }
+  };
 }

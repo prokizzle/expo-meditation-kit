@@ -17,7 +17,7 @@ export function toPlaybackState(wire: string): PlaybackState | null {
 
 const FALLBACK_MESSAGE = 'Native playback failed';
 
-/** The message reported to Sentry for a native failure: the engine's own, or a fixed one. */
+/** The message reported for a native failure: the engine's own, or a fixed one. */
 export function nativeFailureMessage(message: string | undefined): string {
   return message?.trim() ? message : FALLBACK_MESSAGE;
 }

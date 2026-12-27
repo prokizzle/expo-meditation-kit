@@ -1,4 +1,4 @@
-import type { Chunk, Meditation } from '../firebase/firestore';
+import type { Chunk, Meditation } from '@prokizzle/meditation-catalog';
 
 /** Standalone recordings use the same native composition path as chunked lessons. */
 export function sessionChunks(meditation: Meditation, chunks: readonly Chunk[]): readonly Chunk[] {

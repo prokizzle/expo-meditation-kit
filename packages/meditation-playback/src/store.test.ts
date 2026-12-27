@@ -161,36 +161,36 @@ describe('migrateNowPlaying', () => {
   });
 
   it('returns null when lessonId is missing', () => {
-    expect(migrateNowPlaying({ title: 'T', meta: 'M', coverKind: 'hero' })).toBeNull();
+    expect(migrateNowPlaying({ title: 'T', meta: 'M', coverKey: 'hero' })).toBeNull();
   });
 
   it('returns null when title is missing', () => {
-    expect(migrateNowPlaying({ lessonId: 'L1', meta: 'M', coverKind: 'hero' })).toBeNull();
+    expect(migrateNowPlaying({ lessonId: 'L1', meta: 'M', coverKey: 'hero' })).toBeNull();
   });
 
   it('returns null when meta is missing', () => {
-    expect(migrateNowPlaying({ lessonId: 'L1', title: 'T', coverKind: 'hero' })).toBeNull();
+    expect(migrateNowPlaying({ lessonId: 'L1', title: 'T', coverKey: 'hero' })).toBeNull();
   });
 
-  it('defaults coverKind to grounding when missing', () => {
+  it('defaults coverKey to null when missing', () => {
     expect(migrateNowPlaying({ lessonId: 'L1', title: 'T', meta: 'M' })).toEqual({
       lessonId: 'L1',
       title: 'T',
       meta: 'M',
-      coverKind: 'grounding',
+      coverKey: null,
       totalSeconds: 0,
       clientSessionId: '',
     });
   });
 
-  it('defaults coverKind to grounding when value is not a known CoverKind', () => {
+  it("maps an old slot's coverKind to coverKey null", () => {
     expect(
       migrateNowPlaying({ lessonId: 'L1', title: 'T', meta: 'M', coverKind: 'futureKind' }),
     ).toEqual({
       lessonId: 'L1',
       title: 'T',
       meta: 'M',
-      coverKind: 'grounding',
+      coverKey: null,
       totalSeconds: 0,
       clientSessionId: '',
     });
@@ -201,7 +201,7 @@ describe('migrateNowPlaying', () => {
       lessonId: 'L1',
       title: 'Test',
       meta: 'Author · Theme',
-      coverKind: 'grounding',
+      coverKey: 'grounding',
       totalSeconds: 300,
       clientSessionId: 'sess-123',
     });
@@ -209,7 +209,7 @@ describe('migrateNowPlaying', () => {
       lessonId: 'L1',
       title: 'Test',
       meta: 'Author · Theme',
-      coverKind: 'grounding',
+      coverKey: 'grounding',
       totalSeconds: 300,
       clientSessionId: 'sess-123',
     });
@@ -220,7 +220,7 @@ describe('migrateNowPlaying', () => {
       lessonId: 'L1',
       title: 'T',
       meta: 'M',
-      coverKind: 'grounding',
+      coverKey: 'grounding',
       totalSeconds: 300,
     });
     expect(result?.clientSessionId).toBe('');
@@ -231,7 +231,7 @@ describe('migrateNowPlaying', () => {
       lessonId: 'L1',
       title: 'T',
       meta: 'M',
-      coverKind: 'grounding',
+      coverKey: 'grounding',
       totalSeconds: 300,
       clientSessionId: 'sess-abc',
     });
@@ -243,7 +243,7 @@ describe('migrateNowPlaying', () => {
       lessonId: 'L1',
       title: 'T',
       meta: 'M',
-      coverKind: 'grounding',
+      coverKey: 'grounding',
       totalSeconds: 300,
       clientSessionId: 42 as unknown as string,
     });
@@ -255,7 +255,7 @@ describe('migrateNowPlaying', () => {
       lessonId: 'L1',
       title: 'T',
       meta: 'M',
-      coverKind: 'hero',
+      coverKey: 'hero',
     });
     expect(result?.totalSeconds).toBe(0);
   });
@@ -265,7 +265,7 @@ describe('migrateNowPlaying', () => {
       lessonId: 'L1',
       title: 'T',
       meta: 'M',
-      coverKind: 'hero',
+      coverKey: 'hero',
       totalSeconds: Number.NaN,
     });
     expect(result?.totalSeconds).toBe(0);
@@ -276,7 +276,7 @@ describe('migrateNowPlaying', () => {
       lessonId: 'L1',
       title: 'T',
       meta: 'M',
-      coverKind: 'hero',
+      coverKey: 'hero',
       totalSeconds: '300' as unknown as number,
     });
     expect(result?.totalSeconds).toBe(0);
@@ -369,7 +369,7 @@ describe('migratePlaybackState', () => {
         lessonId: 'L1',
         title: 'Test',
         meta: 'Author',
-        coverKind: 'hero',
+        coverKey: 'hero',
         totalSeconds: 300,
       },
       lastProgress: 0.5,
@@ -386,7 +386,7 @@ describe('migratePlaybackState', () => {
         lessonId: 'L1',
         title: 'Test',
         meta: 'Author',
-        coverKind: 'hero',
+        coverKey: 'hero',
       },
       lastProgress: 0.6,
       lastProgressByLesson: {},
@@ -400,7 +400,7 @@ describe('migratePlaybackState', () => {
         lessonId: 'L1',
         title: 'Test',
         meta: 'Author',
-        coverKind: 'hero',
+        coverKey: 'hero',
       },
       lastProgress: 0.6,
       lastProgressByLesson: { 'L1': 0.4 },
@@ -415,7 +415,7 @@ describe('migratePlaybackState', () => {
         lessonId: 'L1',
         title: 'Test',
         meta: 'Author',
-        coverKind: 'hero',
+        coverKey: 'hero',
       },
       lastProgress: 0,
       lastProgressByLesson: {},
@@ -434,7 +434,7 @@ describe('migratePlaybackState', () => {
 
   it('clamps invalid lastProgress', () => {
     const result = migratePlaybackState({
-      nowPlaying: { lessonId: 'L1', title: 'T', meta: 'M', coverKind: 'hero' },
+      nowPlaying: { lessonId: 'L1', title: 'T', meta: 'M', coverKey: 'hero' },
       lastProgress: Number.NaN,
       lastProgressByLesson: {},
     });
@@ -483,8 +483,8 @@ describe('store module exports', () => {
   });
 });
 
-describe('migrateNowPlaying keeps a talk marked as a talk (SAT-130)', () => {
-  const base = { lessonId: 'example-talk-1', title: 'T', meta: 'm', coverKind: 'grounding', totalSeconds: 60, clientSessionId: 'c' };
+describe('migrateNowPlaying keeps a talk marked as a talk', () => {
+  const base = { lessonId: 'talk-1', title: 'T', meta: 'm', coverKey: 'grounding', totalSeconds: 60, clientSessionId: 'c' };
   it('keeps kind "talk", so a talk resumed after a relaunch still never counts as a meditation', () => {
     expect(migrateNowPlaying({ ...base, kind: 'talk' })).toEqual({ ...base, kind: 'talk' });
   });

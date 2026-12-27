@@ -1,7 +1,7 @@
-import type { ChunkSpec } from '@feelingmindful/meditation-audio';
+import type { ChunkSpec } from './engine';
 
 /**
- * A closing bell (SAT-146, Example): one more chunk after the last spoken one, so the native players
+ * A closing bell: one more chunk after the last spoken one, so the native players
  * keep the same silence before it as between the spoken chunks, play it in the background or with
  * the screen locked, and finish the session only once it has rung. A talk never gets one.
  */

@@ -1,0 +1,35 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "emitDeclarationOnly": true,
+    "noEmit": false,
+    "rootDir": ".",
+    "outDir": "build",
+    "tsBuildInfoFile": "build/tsconfig.tsbuildinfo",
+    "paths": {
+      "@prokizzle/meditation-catalog": [
+        "../meditation-catalog/src/index.ts"
+      ],
+      "@prokizzle/meditation-health": [
+        "../meditation-health/src/index.ts"
+      ]
+    }
+  },
+  "include": [
+    "src"
+  ],
+  "exclude": [
+    "build",
+    "dist",
+    "node_modules"
+  ],
+  "references": [
+    {
+      "path": "../meditation-catalog"
+    },
+    {
+      "path": "../meditation-health"
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 import { RESUME_LEAD_MS, chunkStartFraction, parseSessionMinutes, sessionMinutesOnOpen, sessionTargetMs } from './sessionLength';
 
-describe('parseSessionMinutes (SAT-124)', () => {
+describe('parseSessionMinutes', () => {
   it('reads a whole number of minutes from the player route', () => {
     expect(parseSessionMinutes('15')).toBe(15);
     expect(parseSessionMinutes(['20'])).toBe(20);
@@ -24,7 +24,7 @@ describe('sessionTargetMs', () => {
   });
 });
 
-describe('chunkStartFraction (SAT-144: a length change resumes at the start of the current chunk)', () => {
+describe('chunkStartFraction (a length change resumes at the start of the current chunk)', () => {
   // Three one-minute chunks. As recorded (3 min) there is no silence; at 5 min each gap is 1 min.
   const chunks = [60_000, 60_000, 60_000];
   const asRecorded = 3 * 60_000;
@@ -56,7 +56,7 @@ describe('chunkStartFraction (SAT-144: a length change resumes at the start of t
   });
 });
 
-describe('sessionMinutesOnOpen (review of #1224)', () => {
+describe('sessionMinutesOnOpen', () => {
   const live = (playbackState: string, sessionMinutes?: number) => ({
     nowPlaying: { lessonId: 'm1', ...(sessionMinutes === undefined ? {} : { sessionMinutes }) },
     playbackState,

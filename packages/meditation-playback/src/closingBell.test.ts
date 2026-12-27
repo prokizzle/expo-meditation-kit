@@ -6,7 +6,7 @@ const spoken = [
   { id: 'c2', url: 'https://example.test/2.mp3', durationMs: 90_000, function: 'closing' as const },
 ];
 
-describe('the closing bell (SAT-146)', () => {
+describe('the closing bell', () => {
   it('rings after the last spoken chunk, as one more chunk', () => {
     const specs = withClosingBell(spoken, bell);
     expect(specs.map((c) => c.id)).toEqual(['c1', 'c2', CLOSING_BELL_CHUNK_ID]);
@@ -19,7 +19,7 @@ describe('the closing bell (SAT-146)', () => {
     expect(withClosingBell([], bell)).toEqual([]);
   });
 
-  it('is never asked for a talk, nor without a finder (BecomingOne)', async () => {
+  it('is never asked for a talk, nor without a finder', async () => {
     const find = jest.fn(async () => bell);
     expect(await closingBellFor('talk', find)).toBeNull();
     expect(find).not.toHaveBeenCalled();
@@ -38,7 +38,7 @@ describe('the closing bell (SAT-146)', () => {
   });
 });
 
-describe('a reopened session keeps the bell it loaded (review of #1225)', () => {
+describe('a reopened session keeps the bell it loaded', () => {
   it('reads the bell back from the loaded chunks, or none', () => {
     expect(bellOf(withClosingBell(spoken, bell))).toEqual(bell);
     expect(bellOf(spoken)).toBeNull();

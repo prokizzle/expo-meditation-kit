@@ -2,18 +2,14 @@
 // Drops malformed values rather than throwing so an old/corrupt slot
 // degrades gracefully into "no session" instead of crashing on launch.
 //
-// coverKind is validated against COVER_PALETTES so a downgrade from a
-// future build with a new kind (or a corrupt slot) falls back to a
-// safe default rather than crashing Cover at render time.
+// coverKey is an app-defined artwork key. Anything but a string (an old
+// slot's coverKind, which named a palette of one app, or a corrupt value)
+// reads as null, and the app shows its default artwork.
 
-import { COVER_PALETTES, type CoverKind } from '../../theme/tokens';
 import type { NowPlayingSnapshot } from '../store';
 
-function safeCoverKind(value: unknown): CoverKind {
-  if (typeof value === 'string' && value in COVER_PALETTES) {
-    return value as CoverKind;
-  }
-  return 'grounding';
+function safeCoverKey(value: unknown): string | null {
+  return typeof value === 'string' ? value : null;
 }
 
 export function migrateNowPlaying(value: unknown): NowPlayingSnapshot | null {
@@ -30,7 +26,7 @@ export function migrateNowPlaying(value: unknown): NowPlayingSnapshot | null {
     lessonId: snapshot.lessonId,
     title: snapshot.title,
     meta: snapshot.meta,
-    coverKind: safeCoverKind(snapshot.coverKind),
+    coverKey: safeCoverKey(snapshot.coverKey),
     totalSeconds:
       typeof snapshot.totalSeconds === 'number' && Number.isFinite(snapshot.totalSeconds)
         ? snapshot.totalSeconds
@@ -38,7 +34,7 @@ export function migrateNowPlaying(value: unknown): NowPlayingSnapshot | null {
     // Deterministic backfill — no randomness in a pure migrator. Keep an
     // existing id, else empty. The manager generates a fresh id at load.
     clientSessionId: typeof snapshot.clientSessionId === 'string' ? snapshot.clientSessionId : '',
-    // A talk stays a talk across a relaunch (SAT-130); anything else is a meditation, as before.
+    // A talk stays a talk across a relaunch; anything else is a meditation, as before.
     ...(snapshot.kind === 'talk' ? { kind: 'talk' as const } : {}),
   };
 }

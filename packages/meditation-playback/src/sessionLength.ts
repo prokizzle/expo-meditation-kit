@@ -1,5 +1,5 @@
 /**
- * The listener's chosen session length (SAT-124). The native player spreads the extra time as equal
+ * The listener's chosen session length. The native player spreads the extra time as equal
  * silences between chunks; the session is never shorter than the recording.
  */
 export const MAX_SESSION_MINUTES = 180;
@@ -33,7 +33,7 @@ export function sessionMinutesOnOpen(
 }
 
 /**
- * How far before a chunk's computed start a length change resumes (SAT-144). Native lays chunks
+ * How far before a chunk's computed start a length change resumes. Native lays chunks
  * out from the durations it decodes, which can differ a little from the catalog's `durationMs`;
  * starting this much early lands in the silence before the chunk rather than clipping its first
  * word. With no silence between chunks it replays at most this much of the previous one.
@@ -56,7 +56,7 @@ function chunkLayout(durationsMs: readonly number[], targetMs: number) {
 }
 
 /**
- * The fraction a session resumes at after its length changes mid-session (SAT-144, Nick: reload
+ * The fraction a session resumes at after its length changes mid-session (reload
  * and resume at the start of the current chunk). The current chunk is the one playing, or, in the
  * silence after a chunk, the next one, so no word is cut and none heard is repeated. Past the last
  * chunk's speech it resumes at the end of that speech.
