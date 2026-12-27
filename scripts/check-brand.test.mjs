@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { FORBIDDEN_TERMS, checkBrand } from './check-brand.mjs';
+import { FORBIDDEN_TERMS, OLD_TEACHER, checkBrand } from './check-brand.mjs';
 
 function withDir(files, fn) {
   const dir = mkdtempSync(join(tmpdir(), 'brand-'));
@@ -34,7 +34,7 @@ test('a clean directory has no hits', () =>
 
 test('every banned name is caught', () => {
   const samples = [
-    'feelingmindful', 'FeelingMindful', 'becomingone', 'BecomingOne', 'example', 'Example',
+    'feelingmindful', 'FeelingMindful', 'becomingone', 'BecomingOne', OLD_TEACHER, OLD_TEACHER.toUpperCase(),
     'bo-playback', 'com.feelingmindful.app', 'Internal Family Systems', 'IFS', 'protector',
     'exile', 'firefighter', 'Self-energy',
   ];

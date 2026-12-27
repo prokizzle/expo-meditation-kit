@@ -5,11 +5,14 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+/** The previous app's teacher name, stored reversed so the published gate does not spell it out. */
+export const OLD_TEACHER = 'sknahs'.split('').reverse().join('');
+
 /** Each term: a label for the report and a pattern. IFS terms match whole words only. */
 export const FORBIDDEN_TERMS = [
   { label: 'feelingmindful', pattern: /feelingmindful/i },
   { label: 'becomingone', pattern: /becomingone/i },
-  { label: 'example', pattern: /example/i },
+  { label: 'old teacher name', pattern: new RegExp(OLD_TEACHER, 'i') },
   { label: 'bo- storage key', pattern: /(?<![A-Za-z0-9])bo-[a-z0-9]/ },
   { label: 'IFS: Internal Family Systems', pattern: /\bInternal Family Systems\b/i },
   { label: 'IFS', pattern: /\bIFS\b/ },
