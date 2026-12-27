@@ -45,6 +45,7 @@
   },
   "peerDependencies": {
     "expo": "^58.1.5",
+    "expo-modules-core": "^58.2.4",
     "react": "~19.3.0",
     "react-native": "~0.88.2"
   }
