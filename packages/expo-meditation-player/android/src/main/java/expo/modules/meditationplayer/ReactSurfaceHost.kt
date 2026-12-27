@@ -1,4 +1,4 @@
-package expo.modules.meditationpopup
+package expo.modules.meditationplayer
 
 import android.content.Context
 import android.util.Log
@@ -13,7 +13,7 @@ import com.facebook.react.interfaces.fabric.ReactSurface
  * yields a view that renders nothing, so we never crash on an unknown name.
  */
 object ReactSurfaceHost {
-  private const val TAG = "MeditationPopup"
+  private const val TAG = "MeditationPlayer"
 
   fun createSurface(context: Context, moduleName: String): ReactSurface? {
     val app = context.applicationContext as? ReactApplication

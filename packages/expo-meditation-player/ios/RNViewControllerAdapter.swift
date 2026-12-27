@@ -24,7 +24,7 @@ final class RNViewControllerAdapter: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         guard let rootView = Self.makeRootView(moduleName: moduleName, initialProperties: initialProperties) else {
-            renderError("RN factory unavailable on app delegate — popup cannot mount RN content")
+            renderError("RN factory unavailable on app delegate — player cannot mount RN content")
             return
         }
         rootView.backgroundColor = .clear
@@ -81,13 +81,13 @@ final class RNViewControllerAdapter: UIViewController {
             .takeUnretainedValue() as? UIView
     }
 
-    /// Renders a visible failure label inside the popup VC's view so the
-    /// engineer (or QA) sees a "popup failed" indicator instead of an empty
-    /// content area. The popup VC still mounts so LNPopupController never
+    /// Renders a visible failure label inside the player VC's view so the
+    /// engineer (or QA) sees a "player failed" indicator instead of an empty
+    /// content area. The player VC still mounts so LNPopupController never
     /// sees a half-state. NSLog (rather than assertionFailure) so DEBUG runs
     /// don't terminate the app on the fallback path.
     private func renderError(_ message: String) {
-        NSLog("MeditationPopup: %@", message)
+        NSLog("MeditationPlayer: %@", message)
         let label = UILabel()
         label.text = message
         label.textColor = .systemRed

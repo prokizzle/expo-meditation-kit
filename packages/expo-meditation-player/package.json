@@ -1,48 +1,51 @@
 {
-  "name": "@feelingmindful/meditation-popup",
+  "name": "@prokizzle/expo-meditation-player",
   "version": "0.1.0",
-  "description": "My new module",
+  "description": "Native Expo module that docks a React Native mini-player bar and an expandable full player (LNPopupController on iOS, a bottom sheet on Android).",
   "main": "build/index.js",
   "types": "build/index.d.ts",
   "scripts": {
-    "build": "node internal/module_scripts/build.js",
-    "clean": "node internal/module_scripts/clean.js",
-    "lint": "cd ../.. && tools/biome/node_modules/.bin/biome lint packages/meditation-popup/src",
-    "test": "node internal/module_scripts/test.js",
-    "open:ios": "node internal/module_scripts/open-ios.js",
-    "open:android": "node internal/module_scripts/open-android.js"
+    "build": "expo-module build",
+    "clean": "expo-module clean",
+    "test": "jest --rootDir ../.. --selectProjects expo-meditation-player",
+    "prepare": "expo-module prepare",
+    "lint": "cd ../.. && tools/biome/node_modules/.bin/biome lint packages/expo-meditation-player/src"
   },
   "keywords": [
     "react-native",
     "expo",
-    "meditation-popup",
-    "MeditationPopup"
+    "meditation",
+    "mini-player",
+    "MeditationPlayer"
   ],
-  "repository": "",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/prokizzle/expo-meditation-kit.git",
+    "directory": "packages/expo-meditation-player"
+  },
   "bugs": {
-    "url": "/issues"
+    "url": "https://github.com/prokizzle/expo-meditation-kit/issues"
   },
-  "author": "Nick Prokesch <nick@prokes.ch> ()",
+  "homepage": "https://github.com/prokizzle/expo-meditation-kit/tree/main/packages/expo-meditation-player#readme",
+  "author": "Nick Prokesch <nick@prokes.ch>",
   "license": "AGPL-3.0-only",
-  "homepage": "#readme",
-  "dependencies": {},
+  "files": [
+    "build",
+    "ios",
+    "android",
+    "expo-module.config.json",
+    "*.podspec",
+    "LICENSE",
+    "!android/src/test",
+    "!android/build",
+    "!build/tsconfig.tsbuildinfo"
+  ],
   "devDependencies": {
-    "@babel/core": "^7.26.0",
-    "@types/jest": "^29.2.1",
-    "babel-preset-expo": "~55.0.8",
-    "jest": "^29.7.0",
-    "prettier": "^3.0.0",
-    "typescript": "^5.9.2"
-  },
-  "jest": {
-    "preset": "jest-expo",
-    "roots": [
-      "<rootDir>/src"
-    ]
+    "expo-module-scripts": "~56.0.8"
   },
   "peerDependencies": {
-    "expo": "*",
-    "react": "*",
-    "react-native": "*"
+    "expo": "~58.0.19",
+    "react": "19.3.0",
+    "react-native": "0.88.0"
   }
 }

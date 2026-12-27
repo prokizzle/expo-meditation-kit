@@ -2,9 +2,9 @@ import ExpoModulesCore
 import Foundation
 import UIKit
 
-public final class MeditationPopupModule: Module {
+public final class MeditationPlayerModule: Module {
     public func definition() -> ModuleDefinition {
-        Name("MeditationPopup")
+        Name("MeditationPlayer")
         Events("state")
 
         // Bridge teardown can destroy the module while a mount is still animating. Settle it
@@ -16,30 +16,30 @@ public final class MeditationPopupModule: Module {
             }
         }
 
-        AsyncFunction("mount") { (barComponent: String, popupComponent: String) in
-            try await self.handleMount(barComponent: barComponent, popupComponent: popupComponent)
+        AsyncFunction("mount") { (barComponent: String, playerComponent: String) in
+            try await self.handleMount(barComponent: barComponent, playerComponent: playerComponent)
         }
 
         Function("dismiss") {
             self.runOnMain {
-                PopupHost.dismiss { [weak self] in self?.sendEvent("state", ["state": "hidden"]) }
+                PlayerHost.dismiss { [weak self] in self?.sendEvent("state", ["state": "hidden"]) }
             }
         }
 
         Function("open") {
             self.runOnMain {
-                PopupHost.open { [weak self] in self?.sendEvent("state", ["state": "open"]) }
+                PlayerHost.open { [weak self] in self?.sendEvent("state", ["state": "open"]) }
             }
         }
 
         Function("close") {
             self.runOnMain {
-                PopupHost.close { [weak self] in self?.sendEvent("state", ["state": "closed"]) }
+                PlayerHost.close { [weak self] in self?.sendEvent("state", ["state": "closed"]) }
             }
         }
 
         Function("setProgress") { (fraction: Double) in
-            self.runOnMain { PopupHost.setProgress(fraction) }
+            self.runOnMain { PlayerHost.setProgress(fraction) }
         }
     }
 
@@ -63,9 +63,9 @@ public final class MeditationPopupModule: Module {
     @MainActor private var pendingMount: MountWaiter?
 
     @MainActor
-    private func handleMount(barComponent: String, popupComponent: String) async throws {
+    private func handleMount(barComponent: String, playerComponent: String) async throws {
         let bar = RNViewControllerAdapter(moduleName: barComponent)
-        let popup = RNViewControllerAdapter(moduleName: popupComponent)
+        let player = RNViewControllerAdapter(moduleName: playerComponent)
         // LNPopupController does not promise to call the completion of a presentation that a
         // second presentPopupBar interrupts. Settle any earlier mount now rather than leaving
         // its JS promise pending forever.
@@ -76,7 +76,7 @@ public final class MeditationPopupModule: Module {
             pendingMount = waiter
             // The completion holds the waiter strongly and self weakly: even if the module is
             // deallocated mid-animation, the continuation is still resumed.
-            PopupHost.present(barContent: bar, popupContent: popup) { [weak self] in
+            PlayerHost.present(barContent: bar, playerContent: player) { [weak self] in
                 MainActor.assumeIsolated {
                     if let self {
                         self.sendEvent("state", ["state": "closed"])

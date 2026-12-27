@@ -1,4 +1,4 @@
-package expo.modules.meditationpopup
+package expo.modules.meditationplayer
 
 import android.os.Handler
 import android.os.Looper
@@ -7,31 +7,31 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
 /**
- * Android implementation of the `MeditationPopup` native module. Mirrors the iOS
- * `MeditationPopupModule` contract: `mount` (async) / `dismiss` / `open` /
+ * Android implementation of the `MeditationPlayer` native module. Mirrors the iOS
+ * `MeditationPlayerModule` contract: `mount` (async) / `dismiss` / `open` /
  * `close` / `setProgress` (sync), and a single `state` event with values
  * `hidden` | `closed` | `open`. All UI work is marshalled to the main thread.
  */
-class MeditationPopupModule : Module() {
+class MeditationPlayerModule : Module() {
   private val main = Handler(Looper.getMainLooper())
-  private var host: PopupHost? = null
+  private var host: PlayerHost? = null
 
   override fun definition() = ModuleDefinition {
-    Name("MeditationPopup")
+    Name("MeditationPlayer")
     Events("state")
 
-    AsyncFunction("mount") { barComponent: String, popupComponent: String, promise: Promise ->
+    AsyncFunction("mount") { barComponent: String, playerComponent: String, promise: Promise ->
       main.post {
         val activity = appContext.currentActivity
         if (activity == null) {
-          promise.reject("ERR_NO_ACTIVITY", "No current Activity to host the popup", null)
+          promise.reject("ERR_NO_ACTIVITY", "No current Activity to host the player", null)
           return@post
         }
         // One host instance across calls; mount rebuilds against the current
         // Activity each time (handles changed components + a recreated Activity).
-        val h = host ?: PopupHost { state -> sendEvent("state", mapOf("state" to state)) }
+        val h = host ?: PlayerHost { state -> sendEvent("state", mapOf("state" to state)) }
           .also { host = it }
-        if (h.mount(activity, barComponent, popupComponent)) {
+        if (h.mount(activity, barComponent, playerComponent)) {
           promise.resolve(null)
         } else {
           promise.reject("ERR_MOUNT", "Could not resolve content root", null)

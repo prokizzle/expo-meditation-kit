@@ -6,6 +6,9 @@
       "path": "packages/expo-meditation-audio"
     },
     {
+      "path": "packages/expo-meditation-player"
+    },
+    {
       "path": "packages/meditation-catalog"
     },
     {

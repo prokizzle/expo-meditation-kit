@@ -1,10 +1,10 @@
-export interface PopupMountProps {
+export interface PlayerMountProps {
   barComponent: string;
-  popupComponent: string;
+  playerComponent: string;
 }
 
 export interface Subscription {
   remove(): void;
 }
 
-export type PopupStateHandler = (e: { state: 'hidden' | 'closed' | 'open' }) => void;
+export type PlayerStateHandler = (e: { state: 'hidden' | 'closed' | 'open' }) => void;

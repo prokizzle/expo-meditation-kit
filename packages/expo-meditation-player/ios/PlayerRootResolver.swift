@@ -1,9 +1,8 @@
 //
-//  PopupRootResolver.swift
-//  FeelingMindful
+//  PlayerRootResolver.swift
 //
-//  Pure helpers extracted from PopupHost so they can be unit-tested without
-//  pulling in LNPopupController. PopupHost delegates to these — keeping the
+//  Pure helpers extracted from PlayerHost so they can be unit-tested without
+//  pulling in LNPopupController. PlayerHost delegates to these — keeping the
 //  prod call sites unchanged while making the scene/window/insets logic
 //  reachable from `tuist test`.
 //
@@ -20,13 +19,13 @@
 import UIKit
 
 @MainActor
-enum PopupRootResolver {
+enum PlayerRootResolver {
 
     /// Returns the rootViewController of the key window across scenes.
     ///
     /// Walks scene-based windows because the deprecated `UIApplication.shared.keyWindow`
     /// returns nil in multi-scene apps. Does NOT traverse `presentedViewController`
-    /// — attaching the popup bar to a modal would make it vanish when the
+    /// — attaching the player bar to a modal would make it vanish when the
     /// modal closes.
     static func resolveKeyWindowRoot(in scenes: [UIWindowScene]? = nil) -> UIViewController? {
         let pool = scenes ?? currentScenes()
@@ -43,7 +42,7 @@ enum PopupRootResolver {
         return pool.first(where: { $0.activationState == .foregroundActive }) ?? pool.first
     }
 
-    /// Total height for the popup custom bar = visible band + bottom safe-area
+    /// Total height for the player custom bar = visible band + bottom safe-area
     /// inset. Without the inset LNPopupController clips the bar into the home
     /// indicator on Dynamic-Island devices.
     static func barHeight(visibleBand: CGFloat = 56, bottomInset: CGFloat) -> CGFloat {

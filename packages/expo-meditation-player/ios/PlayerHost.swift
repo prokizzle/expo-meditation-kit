@@ -29,28 +29,28 @@ final class HostedCustomBar: LNPopupCustomBarViewController {
         // clips the bar into the home indicator and the user only sees a
         // thin top sliver.
         get {
-            let scene = PopupRootResolver.resolveActiveScene()
+            let scene = PlayerRootResolver.resolveActiveScene()
             let width = scene?.screen.bounds.width ?? 0
             let bottomInset = scene?.windows.first(where: \.isKeyWindow)?.safeAreaInsets.bottom ?? 0
-            return CGSize(width: width, height: PopupRootResolver.barHeight(bottomInset: bottomInset))
+            return CGSize(width: width, height: PlayerRootResolver.barHeight(bottomInset: bottomInset))
         }
         set { super.preferredContentSize = newValue }
     }
 }
 
 /// Resolves the persistent root VC where LNPopupController attaches the
-/// popup bar. Walks scene-based windows (the deprecated keyWindow returns
+/// player bar. Walks scene-based windows (the deprecated keyWindow returns
 /// nil in multi-scene apps) and does NOT traverse presentedViewController
 /// — attaching to a modal would make the bar vanish when the modal closes.
 @MainActor
-enum PopupHost {
+enum PlayerHost {
     static func resolveRoot() -> UIViewController? {
-        PopupRootResolver.resolveKeyWindowRoot()
+        PlayerRootResolver.resolveKeyWindowRoot()
     }
 
     static func present(
         barContent: UIViewController,
-        popupContent: UIViewController,
+        playerContent: UIViewController,
         completion: (() -> Void)? = nil
     ) {
         guard let root = resolveRoot() else { completion?(); return }
@@ -58,7 +58,7 @@ enum PopupHost {
         root.popupBar.progressViewStyle = .top
         root.popupContentView.popupCloseButtonStyle = .chevron
         root.presentPopupBar(
-            withContentViewController: popupContent,
+            withContentViewController: playerContent,
             openPopup: false,
             animated: true,
             completion: completion
@@ -79,11 +79,11 @@ enum PopupHost {
 
     static func setProgress(_ fraction: Double) {
         guard let content = resolveRoot()?.popupContent else {
-            logger.warning("setProgress called before popup mounted; fraction \(fraction, privacy: .public) dropped")
+            logger.warning("setProgress called before player mounted; fraction \(fraction, privacy: .public) dropped")
             return
         }
         content.popupItem.progress = Float(fraction)
     }
 
-    private static let logger = Logger(subsystem: "com.feelingmindful.meditation-popup", category: "PopupHost")
+    private static let logger = Logger(subsystem: "expo.modules.meditationplayer", category: "PlayerHost")
 }

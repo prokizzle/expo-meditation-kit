@@ -1,16 +1,16 @@
 apply plugin: 'expo-module-gradle-plugin'
 
-group = 'expo.modules.meditationpopup'
+group = 'expo.modules.meditationplayer'
 version = '0.1.0'
 
 android {
-  namespace 'expo.modules.meditationpopup'
+  namespace 'expo.modules.meditationplayer'
 }
 
 dependencies {
   // ReactSurface and ReactApplication: expo-modules-core stopped exporting react-android in SDK 58 (SAT-154).
   implementation 'com.facebook.react:react-android'
-  // Material provides BottomSheetBehavior for the expanded popup sheet.
+  // Material provides BottomSheetBehavior for the expanded player sheet.
   implementation 'com.google.android.material:material:1.12.0'
   implementation 'androidx.coordinatorlayout:coordinatorlayout:1.2.0'
   implementation 'androidx.core:core-ktx:1.13.1'

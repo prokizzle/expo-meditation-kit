@@ -1,4 +1,4 @@
-package expo.modules.meditationpopup
+package expo.modules.meditationplayer
 
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -16,7 +16,7 @@ import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.progressindicator.LinearProgressIndicator
 
 /**
- * Android equivalent of the iOS `PopupHost` (LNPopupController). Docks a bar at
+ * Android equivalent of the iOS `PlayerHost` (LNPopupController). Docks a bar at
  * the bottom of the host Activity's content view that expands into a full sheet
  * via [BottomSheetBehavior] — the closest native analogue to LNPopupController's
  * bar→sheet. The bar and sheet each host a registered RN component as a surface,
@@ -28,7 +28,7 @@ import com.google.android.material.progressindicator.LinearProgressIndicator
  * and every [mount] rebuilds fresh — matching iOS, which builds new root views
  * on each present.
  */
-internal class PopupHost(
+internal class PlayerHost(
   private val onState: (String) -> Unit,
 ) {
   private companion object {
@@ -41,7 +41,7 @@ internal class PopupHost(
   private var behavior: BottomSheetBehavior<View>? = null
   private var progress: LinearProgressIndicator? = null
   private var barSurface: ReactSurface? = null
-  private var popupSurface: ReactSurface? = null
+  private var playerSurface: ReactSurface? = null
 
   /** Mounted only while the overlay is still attached to a live window — a stale
    *  overlay from a destroyed Activity reports false so a remount rebuilds. */
@@ -50,20 +50,20 @@ internal class PopupHost(
   private fun dp(activity: Activity, value: Int): Int =
     (value * activity.resources.displayMetrics.density).toInt()
 
-  fun mount(activity: Activity, barComponent: String, popupComponent: String): Boolean {
+  fun mount(activity: Activity, barComponent: String, playerComponent: String): Boolean {
     // Always rebuild fresh: matches iOS (new root views per present), picks up
     // changed component names, and discards any overlay tied to an old Activity.
     if (overlay != null) teardown()
 
-    val root = PopupRootResolver.resolveContentRoot(activity) ?: return false
+    val root = PlayerRootResolver.resolveContentRoot(activity) ?: return false
 
     val bottomInset = ViewCompat.getRootWindowInsets(root)
       ?.getInsets(WindowInsetsCompat.Type.systemBars())?.bottom ?: 0
     val barBandPx = dp(activity, BAR_BAND_DP)
     val progressPx = dp(activity, 4)
-    val peek = PopupRootResolver.barHeight(barBandPx, bottomInset) + progressPx
+    val peek = PlayerRootResolver.barHeight(barBandPx, bottomInset) + progressPx
 
-    // Sheet = progress bar + bar surface (peek region) + popup surface (revealed on expand).
+    // Sheet = progress bar + bar surface (peek region) + player surface (revealed on expand).
     val sheetView = LinearLayout(activity).apply {
       orientation = LinearLayout.VERTICAL
       setBackgroundColor(Color.WHITE)
@@ -76,12 +76,12 @@ internal class PopupHost(
     val barContainer = FrameLayout(activity).apply {
       layoutParams = LinearLayout.LayoutParams(MATCH, barBandPx)
     }
-    val popupContainer = FrameLayout(activity).apply {
+    val playerContainer = FrameLayout(activity).apply {
       layoutParams = LinearLayout.LayoutParams(MATCH, 0, 1f)
     }
     sheetView.addView(progressBar)
     sheetView.addView(barContainer)
-    sheetView.addView(popupContainer)
+    sheetView.addView(playerContainer)
 
     val coordinator = PassthroughCoordinatorLayout(activity).apply {
       layoutParams = ViewGroup.LayoutParams(MATCH, MATCH)
@@ -114,8 +114,8 @@ internal class PopupHost(
     // Host the RN surfaces.
     barSurface = ReactSurfaceHost.createSurface(activity, barComponent)
     barSurface?.view?.let { barContainer.addView(it, FrameLayout.LayoutParams(MATCH, MATCH)) }
-    popupSurface = ReactSurfaceHost.createSurface(activity, popupComponent)
-    popupSurface?.view?.let { popupContainer.addView(it, FrameLayout.LayoutParams(MATCH, MATCH)) }
+    playerSurface = ReactSurfaceHost.createSurface(activity, playerComponent)
+    playerSurface?.view?.let { playerContainer.addView(it, FrameLayout.LayoutParams(MATCH, MATCH)) }
 
     root.addView(coordinator)
     overlay = coordinator
@@ -168,9 +168,9 @@ internal class PopupHost(
 
   private fun teardown() {
     ReactSurfaceHost.destroy(barSurface)
-    ReactSurfaceHost.destroy(popupSurface)
+    ReactSurfaceHost.destroy(playerSurface)
     barSurface = null
-    popupSurface = null
+    playerSurface = null
     overlay?.let { (it.parent as? ViewGroup)?.removeView(it) }
     overlay = null
     sheet = null

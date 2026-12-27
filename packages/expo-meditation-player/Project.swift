@@ -1,17 +1,17 @@
 import ProjectDescription
 
 let project = Project(
-    name: "MeditationPopupKit",
+    name: "MeditationPlayerKit",
     targets: [
         .target(
-            name: "MeditationPopupKit",
+            name: "MeditationPlayerKit",
             destinations: .iOS,
             product: .framework,
-            bundleId: "com.feelingmindful.meditationpopup.kit",
-            deploymentTargets: .iOS("16.0"),
+            bundleId: "dev.prokizzle.meditationplayer.kit",
+            deploymentTargets: .iOS("17.0"),
             infoPlist: .default,
             sources: [
-                "ios/PopupRootResolver.swift",
+                "ios/PlayerRootResolver.swift",
             ],
             settings: .settings(
                 base: [
@@ -22,15 +22,15 @@ let project = Project(
             )
         ),
         .target(
-            name: "MeditationPopupKitTests",
+            name: "MeditationPlayerKitTests",
             destinations: .iOS,
             product: .unitTests,
-            bundleId: "com.feelingmindful.meditationpopup.kit.tests",
-            deploymentTargets: .iOS("16.0"),
+            bundleId: "dev.prokizzle.meditationplayer.kit.tests",
+            deploymentTargets: .iOS("17.0"),
             infoPlist: .default,
             sources: ["Tests/**"],
             dependencies: [
-                .target(name: "MeditationPopupKit"),
+                .target(name: "MeditationPlayerKit"),
             ],
             settings: .settings(
                 base: [

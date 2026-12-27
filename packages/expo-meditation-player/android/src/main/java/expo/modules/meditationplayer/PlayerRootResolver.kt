@@ -1,14 +1,14 @@
-package expo.modules.meditationpopup
+package expo.modules.meditationplayer
 
 import android.app.Activity
 import android.view.ViewGroup
 
 /**
  * Pure-ish helpers for resolving the host content view and bar geometry,
- * mirroring the Swift `PopupRootResolver` (and its Tuist tests). `barHeight` is
+ * mirroring the Swift `PlayerRootResolver` (and its Tuist tests). `barHeight` is
  * pure arithmetic; `resolveContentRoot` is a thin Android lookup.
  */
-object PopupRootResolver {
+object PlayerRootResolver {
   /**
    * Total collapsed bar height = visible band + bottom inset. Mirrors the Swift
    * `barHeight(visibleBand:bottomInset:)` exactly (default band 56, linear sum,
