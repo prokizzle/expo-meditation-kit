@@ -1,0 +1,35 @@
+{
+  "name": "@prokizzle/meditation-playback",
+  "version": "0.1.0",
+  "description": "Playback manager and state for Expo meditation apps.",
+  "license": "AGPL-3.0-only",
+  "author": "Nick Prokesch <nick@prokes.ch>",
+  "main": "dist/index.js",
+  "module": "dist/index.mjs",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs",
+      "require": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsup src/index.ts --format cjs,esm --dts --clean",
+    "test": "jest --rootDir ../.. --selectProjects meditation-playback"
+  },
+  "dependencies": {
+    "reselect": "^5.3.0",
+    "zustand": "^5.0.15"
+  },
+  "peerDependencies": {
+    "@prokizzle/expo-meditation-audio": "^0.1.0",
+    "react": "19.3.0",
+    "react-native": "0.88.0"
+  }
+}

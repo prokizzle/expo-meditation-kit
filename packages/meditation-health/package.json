@@ -1,0 +1,19 @@
+{
+  "name": "@prokizzle/meditation-health",
+  "version": "0.1.0",
+  "description": "Health Connect Expo config plugin for meditation apps.",
+  "license": "AGPL-3.0-only",
+  "author": "Nick Prokesch <nick@prokes.ch>",
+  "main": "plugin/withHealthConnectPermissions.js",
+  "files": [
+    "plugin",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "test": "jest --rootDir ../.. --selectProjects meditation-health"
+  },
+  "peerDependencies": {
+    "expo": "~58.0.19"
+  }
+}

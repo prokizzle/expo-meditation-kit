@@ -1,0 +1,12 @@
+{
+  "name": "expo-meditation-kit-biome",
+  "private": true,
+  "description": "Biome linter for this repository, pinned apart from the workspace lockfile so a bump never moves an Expo fingerprint. Config lives in the root biome.json.",
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "lint": "cd ../.. && tools/biome/node_modules/.bin/biome lint"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.4"
+  }
+}
