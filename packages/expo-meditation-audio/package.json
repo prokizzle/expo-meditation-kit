@@ -7,7 +7,7 @@
   "scripts": {
     "build": "node internal/module_scripts/build.js",
     "clean": "node internal/module_scripts/clean.js",
-    "lint": "cd ../../../.. && tools/biome/node_modules/.bin/biome lint apps/becomingone/packages/meditation-audio/src",
+    "lint": "cd ../.. && tools/biome/node_modules/.bin/biome lint packages/meditation-audio/src",
     "test": "node internal/module_scripts/test.js",
     "open:ios": "node internal/module_scripts/open-ios.js",
     "open:android": "node internal/module_scripts/open-android.js"
