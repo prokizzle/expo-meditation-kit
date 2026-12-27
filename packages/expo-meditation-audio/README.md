@@ -14,7 +14,7 @@ Add the config plugin to `app.json`. It adds the `audio` background mode on iOS 
 { "expo": { "plugins": ["@prokizzle/expo-meditation-audio"] } }
 ```
 
-Requires Expo ~58.0.19, React Native 0.88.0 and React 19.3.0. It is a native module, so it needs a development build, not Expo Go.
+Requires Expo SDK 58 (^58.1.5), React Native ~0.88.2 and React ~19.3.0. It is a native module, so it needs a development build, not Expo Go.
 
 ## Usage
 

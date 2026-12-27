@@ -10,7 +10,7 @@ Audio, player, playback, catalog and health building blocks for Expo meditation 
 | [`@prokizzle/meditation-catalog`](packages/meditation-catalog) | TypeScript | Catalog types, reader and mappers |
 | [`@prokizzle/meditation-health`](packages/meditation-health) | TypeScript + config plugin | Mindful-minutes prompt, HealthKit and Health Connect config |
 
-Targets Expo ~58.0.19, React Native 0.88.0 and React 19.3.0.
+Targets Expo SDK 58 (^58.1.5), React Native ~0.88.2 and React ~19.3.0.
 
 ## How the packages fit together
 

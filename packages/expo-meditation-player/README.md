@@ -8,7 +8,7 @@ Native Expo module (iOS and Android) that docks a React Native mini-player bar a
 npx expo install @prokizzle/expo-meditation-player
 ```
 
-There is no config plugin: the module autolinks. Requires Expo ~58.0.19, React Native 0.88.0 and React 19.3.0, and a development build.
+There is no config plugin: the module autolinks. Requires Expo SDK 58 (^58.1.5), React Native ~0.88.2 and React ~19.3.0, and a development build.
 
 ## Usage
 
