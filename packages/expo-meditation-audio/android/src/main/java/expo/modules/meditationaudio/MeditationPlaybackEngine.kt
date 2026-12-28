@@ -109,6 +109,9 @@ class MeditationPlaybackEngine(
     /** Invoked by [PlaybackService] when the OS tears the service down (task swiped). */
     @Volatile
     internal var onServiceStopRequested: (() -> Unit)? = null
+
+    /** Pairs each startForegroundService() with the service's startForeground(). Main thread only. */
+    internal val foregroundGate = ForegroundServiceGate()
   }
 
   // ── progress polling ────────────────────────────────────────────────────
@@ -587,11 +590,22 @@ class MeditationPlaybackEngine(
     listener.onState(next)
   }
 
+  // Main thread only, like the gate. The intent's action tells the service this start came from
+  // startForegroundService() and must be promoted at once.
   private fun startForegroundService() {
-    ContextCompat.startForegroundService(appContext, Intent(appContext, PlaybackService::class.java))
+    val intent = Intent(appContext, PlaybackService::class.java)
+      .setAction(ForegroundServiceGate.ACTION_ENGINE_START)
+    runCatching { ContextCompat.startForegroundService(appContext, intent) }
+      .onSuccess { foregroundGate.onStartRequested() }
+      // Android 12+ refuses a foreground start from the background. Play on without the
+      // service rather than crash; nothing is pending, so a later stop is safe.
+      .onFailure { Log.w(TAG, "could not start the playback service", it) }
   }
 
+  // Stopping while a start still waits for startForeground() crashes the app, so the gate may
+  // defer the stop to the service, which stops itself once it has promoted itself.
   private fun stopForegroundService() {
+    if (!foregroundGate.onStopRequested()) return
     runCatching { appContext.stopService(Intent(appContext, PlaybackService::class.java)) }
   }
 

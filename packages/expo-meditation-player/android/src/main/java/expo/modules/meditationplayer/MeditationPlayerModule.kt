@@ -29,8 +29,7 @@ class MeditationPlayerModule : Module() {
         }
         // One host instance across calls; mount rebuilds against the current
         // Activity each time (handles changed components + a recreated Activity).
-        val h = host ?: PlayerHost { state -> sendEvent("state", mapOf("state" to state)) }
-          .also { host = it }
+        val h = hostOrNew()
         if (h.mount(activity, barComponent, playerComponent)) {
           promise.resolve(null)
         } else {
@@ -45,10 +44,16 @@ class MeditationPlayerModule : Module() {
 
     Function("close") { main.post { host?.close() } }
 
+    // Android only: the space to keep below the collapsed bar (the app's tab bar), in dp.
+    Function("setBottomOffset") { dp: Double -> main.post { hostOrNew().setBottomOffset(dp) } }
+
     Function("setProgress") { fraction: Double -> main.post { host?.setProgress(fraction.toFloat()) } }
 
     // Tear down WITHOUT emitting state — the module is going away, so sendEvent
     // would fire on a destroyed module.
     OnDestroy { main.post { host?.release() } }
   }
+
+  private fun hostOrNew(): PlayerHost =
+    host ?: PlayerHost { state -> sendEvent("state", mapOf("state" to state)) }.also { host = it }
 }

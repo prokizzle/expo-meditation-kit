@@ -33,6 +33,6 @@
     "zustand": "^5.0.15"
   },
   "devDependencies": {
-    "@prokizzle/expo-meditation-audio": "^0.1.0"
+    "@prokizzle/expo-meditation-audio": "^0.1.1"
   }
 }
