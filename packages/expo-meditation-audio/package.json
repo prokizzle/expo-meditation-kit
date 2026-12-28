@@ -1,6 +1,6 @@
 {
   "name": "@prokizzle/expo-meditation-audio",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Native Expo module for meditation playback: chunked sessions stretched to a target length, encrypted audio cache, ambient bed, lock-screen controls and mindful-minutes writes (HealthKit, Health Connect).",
   "main": "build/index.js",
   "types": "build/index.d.ts",
@@ -51,5 +51,10 @@
     "expo-modules-core": "^58.2.4",
     "react": "~19.3.0",
     "react-native": "~0.88.2"
+  },
+  "peerDependenciesMeta": {
+    "expo-modules-core": {
+      "optional": true
+    }
   }
 }
