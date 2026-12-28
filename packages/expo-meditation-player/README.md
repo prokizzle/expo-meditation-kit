@@ -28,6 +28,17 @@ MeditationPlayer.dismiss();
 sub.remove();
 ```
 
+### A bottom tab bar on Android
+
+On Android the bar docks at the bottom of the screen, padded for the system navigation bar. If your app draws its own bottom tab bar (for example expo-router `Tabs`), the bar covers it. Pass the tab bar's full height in dp, safe-area padding included, as `bottomOffset`. The collapsed bar then sits above the tab bar, and the open player still covers the whole screen.
+
+```ts
+await MeditationPlayer.mount({ barComponent: 'MiniPlayerBar', playerComponent: 'FullPlayer', bottomOffset: 76 });
+MeditationPlayer.setBottomOffset(0); // e.g. on a screen without the tab bar
+```
+
+`setBottomOffset` applies at once and to later mounts. A mount without `bottomOffset` keeps the current value. Both are no-ops on iOS, where LNPopupController docks the bar to the root view controller.
+
 ## License
 
 AGPL-3.0-only. Copyright Nick Prokesch.
