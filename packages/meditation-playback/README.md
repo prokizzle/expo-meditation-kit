@@ -62,6 +62,28 @@ const options = sessionLengthOptions(meditation.duration / 60, STANDARD_MINUTES,
 
 `stepSessionDefault(current, direction, standardMinutes)` moves a default length one step through as recorded (`null`) and the standard lengths, and holds at either end.
 
+## Listener preferences
+
+`createSessionLengthPreference(storage, { key, minutes })` and `createClosingBellPreference(storage, { key, defaultOn })` keep the default session length and the closing-bell switch on the device. Each `load(id)` and `save(id, value)` uses the key `<key>:<id>`, so pass a device-local id or an account id. Keys default to `meditation-playback:session-length:v1` and `meditation-playback:closing-bell:v1`; set your own to namespace them. An unreadable value loads as the default (as recorded, and bell on), and a failed save rejects.
+
+```ts
+const lengths = createSessionLengthPreference(storage, { key: 'my-app:session-length', minutes: STANDARD_MINUTES });
+const bell = createClosingBellPreference(storage, { key: 'my-app:closing-bell' });
+
+const minutes = initialSessionMinutes(await lengths.load(deviceId), meditation.duration / 60);
+
+const findBell = () =>
+  findClosingBell({
+    id: deviceId,
+    isOn: (id) => bell.load(id),
+    localUri: async () => (await Asset.fromModule(require('./assets/bell.mp3')).downloadAsync()).localUri,
+    durationMs: 8000, // your sound's length; defaults to CLOSING_BELL_MS
+  });
+const closingBell = await closingBellFor(kind, findBell);
+```
+
+`initialSessionMinutes` falls back to as recorded (`null`) when the recording already reaches the stored length. `findClosingBell` loads the sound only when the switch is on, and returns `null` when it will not load.
+
 Check the exported `KeyValueStorage` and `PlaybackManagerDeps` types for the exact shapes.
 
 ## License

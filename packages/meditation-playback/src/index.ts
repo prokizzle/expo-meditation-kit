@@ -72,6 +72,23 @@ export {
   stepSessionDefault,
 } from './sessionLengthOptions';
 export {
+  CLOSING_BELL_DEFAULT_ON,
+  type ClosingBellPreference,
+  type ClosingBellPreferenceOptions,
+  DEFAULT_CLOSING_BELL_KEY,
+  DEFAULT_SESSION_LENGTH_KEY,
+  type FindClosingBellDeps,
+  type PreferenceStorage,
+  type SessionLengthPreference,
+  type SessionLengthPreferenceOptions,
+  createClosingBellPreference,
+  createSessionLengthPreference,
+  findClosingBell,
+  initialSessionMinutes,
+  parseStoredClosingBell,
+  parseStoredSessionMinutes,
+} from './preferences';
+export {
   clampProgress,
   formatClock,
   migrateLastProgressByLesson,
