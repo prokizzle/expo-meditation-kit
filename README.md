@@ -46,6 +46,7 @@ npm run typecheck
 npm run lint
 npm run build
 npm run check:brand    # fails on names that must not appear in the tree
+npm run check:licenses # fails on a dependency license outside the allowlist
 npm run test:scripts   # tests for the scripts in scripts/
 npm run android:unit   # Kotlin unit tests, via the example app
 npm run ios:build      # builds the example app for the iOS simulator

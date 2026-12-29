@@ -12,11 +12,11 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@prokizzle/expo-meditation-audio": "^0.1.1",
+    "@prokizzle/expo-meditation-audio": "^0.2.0",
     "@prokizzle/expo-meditation-player": "^0.1.1",
-    "@prokizzle/meditation-catalog": "^0.1.0",
-    "@prokizzle/meditation-health": "^0.1.0",
-    "@prokizzle/meditation-playback": "^0.1.0",
+    "@prokizzle/meditation-catalog": "^0.2.0",
+    "@prokizzle/meditation-health": "^0.2.0",
+    "@prokizzle/meditation-playback": "^0.2.0",
     "@react-native-async-storage/async-storage": "2.2.0",
     "expo": "~58.1.5",
     "expo-asset": "~58.0.21",

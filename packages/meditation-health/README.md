@@ -40,6 +40,15 @@ await health.afterSessionFinished(null, { id, startMs, endMs }); // asks once, a
 await health.request(); // an explicit "Connect" button: always asks
 ```
 
+The prompt stores an asked-once flag under `meditation-health:requested` and, on Android, a short backlog of sessions under `meditation-health:pending-sessions`. Pass `storageKeys` to use other keys, for example to keep apps on one device apart or to keep the keys an earlier build wrote. A key you leave out keeps its default.
+
+```ts
+createHealthPrompt({
+  // ...
+  storageKeys: { asked: 'my-app:health-asked', pendingSessions: 'my-app:health-pending' },
+});
+```
+
 ## License
 
 AGPL-3.0-only. Copyright Nick Prokesch.

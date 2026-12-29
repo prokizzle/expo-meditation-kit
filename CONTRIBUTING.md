@@ -13,11 +13,12 @@ npm ci --legacy-peer-deps --prefix tools/biome   # the linter, pinned apart from
 
 ## Checks
 
-CI runs three jobs. Run the matching commands before you open a pull request.
+CI runs four jobs. Run the matching commands before you open a pull request.
 
-- `js`: `npm run typecheck`, `npm run lint`, `npm test -- --coverage`, `npm run test:scripts`, `npm run build`, `npm run check:brand`, `npm pack --dry-run --workspaces`.
+- `js`: `npm run check:licenses`, `npm run typecheck`, `npm run lint`, `npm test -- --coverage`, `npm run test:scripts`, `npm run build`, `npm run check:brand`, `npm pack --dry-run --workspaces`.
 - `ios`: the Swift tests of both native packages with Tuist, then `npm run ios:build`.
 - `android`: `npm run android:unit` with Java 17.
+- `actionlint` (in `lint-workflows.yml`): lints every workflow file with a pinned, checksum-verified actionlint.
 
 ## Rules
 
@@ -25,6 +26,7 @@ CI runs three jobs. Run the matching commands before you open a pull request.
 - Keep app services out of the libraries. Storage, error reporting, URL signing and app lifecycle are injected through small interfaces.
 - Do not add Firebase, Supabase, Sentry, expo-router, theme or AsyncStorage imports to a package.
 - `npm run check:brand` lists names that must not appear anywhere in the tree. Fix a hit; do not edit the word list to silence it.
+- `npm run check:licenses` reads the tracked lockfiles and fails on any third-party license outside the permissive allowlist in `scripts/check-licenses.mjs`. The kit's own packages must declare `AGPL-3.0-only`. A new exception needs a reason, and is scoped to one package, one exact license string and its lockfiles.
 
 ## Releases
 

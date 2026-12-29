@@ -105,6 +105,16 @@ test('migrates an old persisted snapshot, dropping its cover kind', async () => 
   expect(store.getState().lastProgressByLesson).toEqual({ L1: 0.4 });
 });
 
+test('migrates a v5 slot that still carries a cover kind', async () => {
+  const v5 = { state: { nowPlaying: { lessonId: 'L1', title: 'T', meta: 'M', coverKind: 'hero', totalSeconds: 60, clientSessionId: 's1' }, lastProgress: 0, lastProgressByLesson: { L1: 0.25 } }, version: 5 };
+  const storage = memoryStorage({ 'meditation-playback': JSON.stringify(v5) });
+  const store = createPlaybackStore(storage);
+  await waitForHydration(store);
+  expect(store.getState().nowPlaying).toEqual({ lessonId: 'L1', title: 'T', meta: 'M', coverKey: null, totalSeconds: 60, clientSessionId: 's1' });
+  expect(store.getState().nowPlaying).not.toHaveProperty('coverKind');
+  expect(store.getState().lastProgressByLesson).toEqual({ L1: 0.25 });
+});
+
 test('uses the default storage key', async () => {
   const storage = memoryStorage();
   const store = createPlaybackStore(storage);
@@ -112,7 +122,7 @@ test('uses the default storage key', async () => {
   store.getState().setNowPlaying(snapshot);
   await flush();
   expect(await storage.getItem('meditation-playback')).not.toBeNull();
-  expect(JSON.parse((await storage.getItem('meditation-playback')) ?? '{}')).toMatchObject({ version: 5, state: { nowPlaying: snapshot } });
+  expect(JSON.parse((await storage.getItem('meditation-playback')) ?? '{}')).toMatchObject({ version: 6, state: { nowPlaying: snapshot } });
 });
 
 test('persists under a custom key, so two apps never share one slot', async () => {

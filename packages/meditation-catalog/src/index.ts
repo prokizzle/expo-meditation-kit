@@ -35,3 +35,4 @@ export {
   createCatalogReader,
 } from './reader';
 export type { Chunk, ChunkFunction, Course, CourseSession, Meditation, Talk } from './types';
+export { type FindCover, type LessonCover, coverForLesson, createFindCover } from './lessonCover';

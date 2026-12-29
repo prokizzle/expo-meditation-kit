@@ -2,6 +2,7 @@ import {
   createHealthPrompt,
   HEALTH_PENDING_SESSIONS_KEY,
   HEALTH_PROMPT_KEY,
+  type HealthPromptStorageKeys,
   type MindfulWindow,
 } from './healthPrompt';
 
@@ -14,6 +15,7 @@ function setup(
     active?: boolean;
     writeSession?: (w: MindfulWindow) => Promise<unknown>;
     nativeKeepsPending?: boolean;
+    storageKeys?: HealthPromptStorageKeys;
   } = {},
 ) {
   const { stored = null, granted = true, active = true } = opts;
@@ -38,6 +40,7 @@ function setup(
     },
     writeSession: opts.writeSession,
     nativeKeepsPending: opts.nativeKeepsPending,
+    storageKeys: opts.storageKeys,
   });
   const comeToForeground = () => {
     foreground.active = true;
@@ -248,6 +251,44 @@ describe('Health prompt', () => {
       const { prompt } = setup({ writeSession });
       await prompt.afterSessionFinished({ kind: undefined }, { id: 'x', startMs: 5, endMs: 5 });
       expect(writeSession).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('storage keys', () => {
+    const storageKeys = { asked: 'my-app:health-asked', pendingSessions: 'my-app:health-pending' };
+
+    it('marks the install as asked under an overridden key, not the default', async () => {
+      const { prompt, values } = setup({ storageKeys });
+      await prompt.afterSessionFinished({ kind: undefined });
+      expect(values.get('my-app:health-asked')).toBe('asked');
+      expect(values.has(HEALTH_PROMPT_KEY)).toBe(false);
+    });
+
+    it('reads the asked flag from an overridden key', async () => {
+      const { prompt, request, values } = setup({ storageKeys });
+      values.set('my-app:health-asked', 'asked');
+      expect(await prompt.afterSessionFinished({ kind: undefined })).toBe(false);
+      expect(request).not.toHaveBeenCalled();
+    });
+
+    it('ignores the default asked key when the key is overridden', async () => {
+      const { prompt, request } = setup({ storageKeys, stored: 'asked' });
+      await prompt.afterSessionFinished({ kind: undefined });
+      expect(request).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps pending sessions under an overridden key', async () => {
+      const { prompt, values } = setup({ storageKeys });
+      await prompt.afterSessionFinished({ kind: undefined }, WINDOW);
+      expect(JSON.parse(values.get('my-app:health-pending') ?? '[]')).toEqual([WINDOW]);
+      expect(values.has(HEALTH_PENDING_SESSIONS_KEY)).toBe(false);
+    });
+
+    it('overrides one key and keeps the default for the other', async () => {
+      const { prompt, values } = setup({ storageKeys: { pendingSessions: 'my-app:health-pending' } });
+      await prompt.afterSessionFinished({ kind: undefined }, WINDOW);
+      expect(values.get(HEALTH_PROMPT_KEY)).toBe('asked');
+      expect(values.has('my-app:health-pending')).toBe(true);
     });
   });
 });

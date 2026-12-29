@@ -1,6 +1,6 @@
 {
   "name": "@prokizzle/meditation-catalog",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Catalog types, reader and mappers for Expo meditation apps, in the Meditation Studio format.",
   "license": "AGPL-3.0-only",
   "author": "Nick Prokesch <nick@prokes.ch>",

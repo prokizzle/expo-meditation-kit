@@ -94,6 +94,51 @@ final class EncryptedAudioCacheTests: XCTestCase {
         XCTAssertEqual(SlowAudioProtocol.requestCount, 1)
         await cache.invalidate(url)
     }
+
+    // MARK: - Undecryptable entries
+
+    private func stubbedSession() -> URLSession {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [SlowAudioProtocol.self]
+        return URLSession(configuration: config)
+    }
+
+    func testCacheHitWithTheSameKeyDoesNotDownloadAgain() async throws {
+        let session = stubbedSession()
+        let key = SymmetricKey(size: .bits256)
+        let cache = EncryptedAudioCache(urlSession: session, encryptionKey: { key })
+        let url = URL(string: "https://example.com/same-key-\(UUID().uuidString).mp3")!
+        SlowAudioProtocol.reset()
+
+        _ = try await cache.getPlayableURL(for: url)
+        let playable = try await cache.getPlayableURL(for: url)
+
+        XCTAssertEqual(SlowAudioProtocol.requestCount, 1)
+        XCTAssertEqual(try Data(contentsOf: playable), Data(repeating: 7, count: 64))
+        await cache.invalidate(url)
+    }
+
+    func testEntryWrittenWithAnotherKeyIsDeletedAndDownloadedAgain() async throws {
+        let session = stubbedSession()
+        let keyA = SymmetricKey(size: .bits256)
+        let keyB = SymmetricKey(size: .bits256)
+        let writer = EncryptedAudioCache(urlSession: session, encryptionKey: { keyA })
+        let reader = EncryptedAudioCache(urlSession: session, encryptionKey: { keyB })
+        let url = URL(string: "https://example.com/other-key-\(UUID().uuidString).mp3")!
+        SlowAudioProtocol.reset()
+
+        await writer.prefetch(url)
+        XCTAssertEqual(SlowAudioProtocol.requestCount, 1)
+
+        let playable = try await reader.getPlayableURL(for: url)
+
+        XCTAssertEqual(SlowAudioProtocol.requestCount, 2)
+        XCTAssertEqual(try Data(contentsOf: playable), Data(repeating: 7, count: 64))
+        // The entry now carries key B, so the next load is a plain cache hit.
+        _ = try await reader.getPlayableURL(for: url)
+        XCTAssertEqual(SlowAudioProtocol.requestCount, 2)
+        await reader.invalidate(url)
+    }
 }
 
 /// Answers every request with a few bytes after a short delay, counting requests.

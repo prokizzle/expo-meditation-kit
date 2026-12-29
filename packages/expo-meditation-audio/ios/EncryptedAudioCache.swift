@@ -98,9 +98,16 @@ actor EncryptedAudioCache {
 
     // MARK: - Initialization
 
-    /// Internal so tests can use a stubbed URLSession; the app uses `shared`.
-    init(urlSession: URLSession = .shared) {
+    /// Supplies the AES key. `nil` uses the Keychain key; tests inject fixed keys.
+    private let encryptionKeyOverride: (@Sendable () throws -> SymmetricKey)?
+
+    /// Internal so tests can use a stubbed URLSession and a fixed key; the app uses `shared`.
+    init(
+        urlSession: URLSession = .shared,
+        encryptionKey: (@Sendable () throws -> SymmetricKey)? = nil
+    ) {
         self.urlSession = urlSession
+        encryptionKeyOverride = encryptionKey
     }
 
     // MARK: - Public Methods
@@ -124,6 +131,11 @@ actor EncryptedAudioCache {
                 // A file an earlier build wrote with `.complete` cannot be read while the phone
                 // is locked, nor migrated. Download it again under the new protection class.
                 Self.logger.warning("Cached chunk unreadable while locked; downloading again")
+            } catch {
+                // A truncated, corrupt or other-key entry would fail every later load the same
+                // way (Android drops it too). Delete it and download the chunk afresh.
+                Self.logger.warning("Cached chunk undecryptable; deleting and downloading again: \(error.localizedDescription)")
+                removeEntry(at: encryptedPath)
             }
         }
 
@@ -165,7 +177,11 @@ actor EncryptedAudioCache {
     /// Called when a cached file will not open as audio: without this, every later load of the
     /// same object would hit the bad entry.
     func invalidate(_ remoteURL: URL) {
-        let encryptedPath = cacheDirectory.appendingPathComponent(cacheKey(for: remoteURL) + ".enc")
+        removeEntry(at: cacheDirectory.appendingPathComponent(cacheKey(for: remoteURL) + ".enc"))
+    }
+
+    /// Deletes the encrypted entry at `encryptedPath`, if there is one.
+    private func removeEntry(at encryptedPath: URL) {
         guard fileManager.fileExists(atPath: encryptedPath.path) else { return }
         do {
             try fileManager.removeItem(at: encryptedPath)
@@ -324,6 +340,10 @@ actor EncryptedAudioCache {
     // MARK: - Keychain Key Management
 
     private func getOrCreateEncryptionKey() throws -> SymmetricKey {
+        if let encryptionKeyOverride {
+            return try encryptionKeyOverride()
+        }
+
         // Try to load existing key from Keychain
         if let keyData = loadKeyFromKeychain() {
             return SymmetricKey(data: keyData)

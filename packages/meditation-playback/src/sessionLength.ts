@@ -1,3 +1,5 @@
+import { isInProgress } from './inProgress';
+
 /**
  * The listener's chosen session length. The native player spreads the extra time as equal
  * silences between chunks; the session is never shorter than the recording.
@@ -16,8 +18,6 @@ export function sessionTargetMs(recordedMs: number, minutes: number | null): num
   return minutes === null ? recordedMs : Math.max(recordedMs, minutes * 60_000);
 }
 
-const IN_PROGRESS = new Set(['loading', 'ready', 'playing', 'paused']);
-
 /**
  * The length a player opened for `lessonId` starts at when that lesson is already in progress: the
  * length it plays at, which a reopen never changes (the engine is reused, not prepared again). A
@@ -28,7 +28,7 @@ export function sessionMinutesOnOpen(
   store: { nowPlaying: { lessonId: string; sessionMinutes?: number } | null; playbackState: string },
   lessonId: string,
 ): number | null | undefined {
-  if (store.nowPlaying?.lessonId !== lessonId || !IN_PROGRESS.has(store.playbackState)) return undefined;
+  if (store.nowPlaying?.lessonId !== lessonId || !isInProgress(store.playbackState)) return undefined;
   return store.nowPlaying.sessionMinutes ?? null;
 }
 

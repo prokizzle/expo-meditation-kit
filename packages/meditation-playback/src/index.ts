@@ -66,6 +66,41 @@ export {
   sessionTargetMs,
 } from './sessionLength';
 export {
+  type SessionLengthLabels,
+  type SessionLengthOption,
+  sessionLengthOptions,
+  stepSessionDefault,
+} from './sessionLengthOptions';
+export {
+  CLOSING_BELL_DEFAULT_ON,
+  type ClosingBellPreference,
+  type ClosingBellPreferenceOptions,
+  DEFAULT_CLOSING_BELL_KEY,
+  DEFAULT_SESSION_LENGTH_KEY,
+  type FindClosingBellDeps,
+  type PreferenceStorage,
+  type SessionLengthPreference,
+  type SessionLengthPreferenceOptions,
+  createClosingBellPreference,
+  createSessionLengthPreference,
+  findClosingBell,
+  initialSessionMinutes,
+  parseStoredClosingBell,
+  parseStoredSessionMinutes,
+} from './preferences';
+export {
+  CATALOG_AUDIO_SCHEME,
+  type CatalogAudioRef,
+  type CatalogAudioSigner,
+  SIGNED_URL_MIN_REMAINING_MS,
+  SIGNED_URL_TTL_SECONDS,
+  type SignBatch,
+  type SignedObject,
+  canResignAudio,
+  createCatalogAudioSigner,
+  parseCatalogAudioRef,
+} from './catalogAudio';
+export {
   clampProgress,
   formatClock,
   migrateLastProgressByLesson,
@@ -77,6 +112,7 @@ export { isLoadedSessionReusable } from './utils/sessionReuse';
 export { nativeFailureMessage, toPlaybackState as nativeStateToPlaybackState } from './nativeState';
 export { ChunkResolveError, type ResolveChunkDeps, resolveChunkSpecs } from './resolveChunkSpecs';
 export { forgetPlayback } from './forgetPlayback';
+export { type ReplaceConfirmState, shouldConfirmReplace } from './replaceConfirm';
 export { ARTWORK_TIMEOUT_MS, isArtworkUrl, resolveArtworkUrl, sessionArtworkUrl } from './artworkUrl';
 export { sessionMetadataFor } from './sessionMetadata';
 export { sessionChunks } from './sessionChunks';
