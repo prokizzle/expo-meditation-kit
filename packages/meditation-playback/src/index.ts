@@ -89,6 +89,18 @@ export {
   parseStoredSessionMinutes,
 } from './preferences';
 export {
+  CATALOG_AUDIO_SCHEME,
+  type CatalogAudioRef,
+  type CatalogAudioSigner,
+  SIGNED_URL_MIN_REMAINING_MS,
+  SIGNED_URL_TTL_SECONDS,
+  type SignBatch,
+  type SignedObject,
+  canResignAudio,
+  createCatalogAudioSigner,
+  parseCatalogAudioRef,
+} from './catalogAudio';
+export {
   clampProgress,
   formatClock,
   migrateLastProgressByLesson,

@@ -84,6 +84,68 @@ const closingBell = await closingBellFor(kind, findBell);
 
 `initialSessionMinutes` falls back to as recorded (`null`) when the recording already reaches the stored length. `findClosingBell` loads the sound only when the switch is on, and returns `null` when it will not load.
 
+## Signed audio from a private bucket
+
+A catalog can name audio and covers as `storage://<bucket>/<object key>`. `createCatalogAudioSigner(signBatch)` signs them through a `SignBatch` you write for your storage host. It makes one call per bucket, signs for 6 hours, and reuses a URL while more than an hour is left, so the native players' URL-keyed caches keep hitting.
+
+```ts
+const signer = createCatalogAudioSigner(signBatch);
+
+const specs = await resolveChunkSpecs(chunks, {
+  resolve: signer.signOne,
+  forget: signer.forget,
+  report: (err, chunk) => reporter.captureException(err, { tags: { chunk: chunk.id } }),
+  reportMissing: () => {},
+});
+const audio = chunks.map((c) => c.audioUrl);
+await manager.loadSession({
+  // ...
+  chunks: specs,
+  resign: canResignAudio(audio)
+    ? async () => {
+        signer.forget(audio);
+        return resolveChunkSpecs(chunks, { resolve: signer.signOne, forget: signer.forget, report, reportMissing });
+      }
+    : undefined,
+});
+const artwork = await sessionArtworkUrl({ lessonId, ownAsset, findCover, resolve: signer.signOne });
+```
+
+`signAll(values)` signs many at once and leaves out anything that is not a storage ref or could not be signed. `signOne` rejects in both cases. `forget(values)` drops cached URLs so the next request signs again.
+
+The package ships no adapter. Two examples follow; they are not part of the package.
+
+S3 (or any S3-compatible host) with `@aws-sdk/s3-request-presigner`. Presigning needs credentials, so do this on a server you trust and call it from the app; never ship long-lived keys in the app.
+
+```ts
+import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+
+const s3 = new S3Client({ region: 'us-east-1' });
+
+export const signBatch: SignBatch = (bucket, keys, ttlSeconds) =>
+  Promise.all(
+    keys.map(async (key) => {
+      try {
+        const signedUrl = await getSignedUrl(s3, new GetObjectCommand({ Bucket: bucket, Key: key }), { expiresIn: ttlSeconds });
+        return { path: key, signedUrl, error: null };
+      } catch (err) {
+        return { path: key, signedUrl: null, error: String(err) };
+      }
+    }),
+  );
+```
+
+Supabase Storage, from the app with the signed-in user's client. Its batch result already has the `SignedObject` shape:
+
+```ts
+export const signBatch: SignBatch = async (bucket, keys, ttlSeconds) => {
+  const { data, error } = await supabase.storage.from(bucket).createSignedUrls([...keys], ttlSeconds);
+  if (error) throw error;
+  return data;
+};
+```
+
 Check the exported `KeyValueStorage` and `PlaybackManagerDeps` types for the exact shapes.
 
 ## License
