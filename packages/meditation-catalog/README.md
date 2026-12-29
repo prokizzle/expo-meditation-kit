@@ -32,6 +32,19 @@ const chunks = await content.getChunksForMeditation(meditations[0].id);
 
 If the host is unreachable, `read()` falls back to the last good copy. Each catalog name has its own cache entry.
 
+## Covers
+
+`coverForLesson(id, courses, sessionsByCourse, ownAsset)` picks the one cover a lesson or talk shows: the course session's cover first, then the lesson's own cover, then the course cover. It returns `{ asset?, n? }`, where `n` is the lesson's 1-based place in its course, for a numbered square when there is no cover at all.
+
+`createFindCover(content)` wraps it as the `findCover` that `sessionArtworkUrl` in `@prokizzle/meditation-playback` takes:
+
+```ts
+import { createFindCover } from '@prokizzle/meditation-catalog';
+
+const findCover = createFindCover(content);
+const artwork = await sessionArtworkUrl({ lessonId, ownAsset: meditation.coverAsset, findCover, resolve });
+```
+
 ## License
 
 AGPL-3.0-only. Copyright Nick Prokesch.

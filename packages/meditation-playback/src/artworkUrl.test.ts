@@ -1,3 +1,4 @@
+import { createFindCover } from '@prokizzle/meditation-catalog';
 import { isArtworkUrl, resolveArtworkUrl, sessionArtworkUrl } from './artworkUrl';
 
 describe('isArtworkUrl', () => {
@@ -97,5 +98,20 @@ describe('sessionArtworkUrl', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+});
+
+describe('sessionArtworkUrl with the catalog findCover', () => {
+  it('shows the course session cover over the lesson own cover', async () => {
+    const findCover = createFindCover({
+      listCourses: async () => [{ id: 'c', title: 'C', meditationIds: ['m1'] }],
+      listCourseSessions: async () => [
+        { id: 's1', courseId: 'c', order: 1, title: 'S', description: '', meditationId: 'm1', notice: '', coverAsset: 'storage://b/s1.jpg' },
+      ],
+    });
+    const resolve = async (url: string) => `https://cdn.example.com/${url.slice('storage://'.length)}`;
+    await expect(sessionArtworkUrl({ lessonId: 'm1', ownAsset: 'storage://b/own.jpg', findCover, resolve })).resolves.toBe(
+      'https://cdn.example.com/b/s1.jpg',
+    );
   });
 });
