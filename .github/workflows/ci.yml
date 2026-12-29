@@ -32,6 +32,8 @@ jobs:
       - run: npm run test:scripts
       - run: npm run build
       - run: npm run check:brand
+        env:
+          BRAND_BANNED_NAMES: ${{ secrets.BRAND_BANNED_NAMES }}
       - run: npm pack --dry-run --workspaces
 
   ios:

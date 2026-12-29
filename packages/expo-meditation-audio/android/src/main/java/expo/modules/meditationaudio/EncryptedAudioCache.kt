@@ -29,7 +29,7 @@ class EncryptedAudioCache(context: Context) {
   private val cacheDir: File = File(appContext.cacheDir, "EncryptedAudio").apply { mkdirs() }
 
   /**
-   * Decrypted chunks, kept apart from the encrypted entries (BOI-26). One cache is made per module
+   * Decrypted chunks, kept apart from the encrypted entries. One cache is made per module
    * instance, before its engine prepares anything, so the sweep here can only remove what an
    * earlier process (or a module the host has already destroyed) left behind.
    */

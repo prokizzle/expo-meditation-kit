@@ -1,7 +1,7 @@
 @testable import MeditationAudioKit
 import XCTest
 
-/// BOI-26: a decrypted chunk lives on disk only while an engine plays it.
+/// A decrypted chunk lives on disk only while an engine plays it.
 final class DecryptedAudioFilesTests: XCTestCase {
     private var root: URL!
 

@@ -3,7 +3,7 @@ package expo.modules.meditationaudio
 import java.io.File
 
 /**
- * Where decrypted chunks live while they play (BOI-26). Mirrors iOS `DecryptedAudioFiles`.
+ * Where decrypted chunks live while they play. Mirrors iOS `DecryptedAudioFiles`.
  *
  * They sit in their own directory under the app's cache dir, never loose in it, so a new process
  * can delete what an earlier one left behind (a crash or a kill skips `release()`, and

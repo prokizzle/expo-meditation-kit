@@ -25,7 +25,7 @@ CI runs four jobs. Run the matching commands before you open a pull request.
 - Write the test first, watch it fail, then make it pass.
 - Keep app services out of the libraries. Storage, error reporting, URL signing and app lifecycle are injected through small interfaces.
 - Do not add Firebase, Supabase, Sentry, expo-router, theme or AsyncStorage imports to a package.
-- `npm run check:brand` lists names that must not appear anywhere in the tree. Fix a hit; do not edit the word list to silence it.
+- `npm run check:brand` fails on names that must not appear anywhere in the tree. The banned names are not in the repo: CI reads them from the `BRAND_BANNED_NAMES` secret, and locally you can set that variable or keep a gitignored `.brand-banned` file (one name per line). Without either, only the generic patterns run. Fix a hit; do not edit the list to silence it.
 - `npm run check:licenses` reads the tracked lockfiles and fails on any third-party license outside the permissive allowlist in `scripts/check-licenses.mjs`. The kit's own packages must declare `AGPL-3.0-only`. A new exception needs a reason, and is scoped to one package, one exact license string and its lockfiles.
 
 ## Releases
