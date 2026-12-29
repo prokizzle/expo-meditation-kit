@@ -45,6 +45,8 @@ const manager = createPlaybackManager({
 await manager.loadSession({ lessonId, snapshot, chunks, targetDurationMs, metadata, autoplay: true });
 ```
 
+Before you start a session, `shouldConfirmReplace(store.getState(), nextLessonId)` tells you whether to ask first. It is true only when a different session is loading, ready, playing or paused, since the engine plays one session at a time.
+
 Check the exported `KeyValueStorage` and `PlaybackManagerDeps` types for the exact shapes.
 
 ## License

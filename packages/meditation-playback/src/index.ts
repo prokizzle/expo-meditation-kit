@@ -77,6 +77,7 @@ export { isLoadedSessionReusable } from './utils/sessionReuse';
 export { nativeFailureMessage, toPlaybackState as nativeStateToPlaybackState } from './nativeState';
 export { ChunkResolveError, type ResolveChunkDeps, resolveChunkSpecs } from './resolveChunkSpecs';
 export { forgetPlayback } from './forgetPlayback';
+export { type ReplaceConfirmState, shouldConfirmReplace } from './replaceConfirm';
 export { ARTWORK_TIMEOUT_MS, isArtworkUrl, resolveArtworkUrl, sessionArtworkUrl } from './artworkUrl';
 export { sessionMetadataFor } from './sessionMetadata';
 export { sessionChunks } from './sessionChunks';
