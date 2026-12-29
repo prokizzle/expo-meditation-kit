@@ -39,8 +39,21 @@ export interface HealthPrompt {
   request: () => Promise<boolean>;
 }
 
+/** Storage keys a HealthPrompt uses. Each one left out keeps its default. */
+export interface HealthPromptStorageKeys {
+  /** The asked-once flag; defaults to HEALTH_PROMPT_KEY. */
+  asked?: string;
+  /** The pending-sessions backlog; defaults to HEALTH_PENDING_SESSIONS_KEY. */
+  pendingSessions?: string;
+}
+
 export interface HealthPromptDeps {
   storage: KeyValueStorage;
+  /**
+   * Overrides the storage keys, so apps that share a device keep apart, or an app keeps the keys
+   * an earlier build wrote. Defaults: HEALTH_PROMPT_KEY and HEALTH_PENDING_SESSIONS_KEY.
+   */
+  storageKeys?: HealthPromptStorageKeys;
   request: () => Promise<boolean>;
   /** Whether the app is in the foreground, where the system sheet can show. */
   isActive: () => boolean;
@@ -93,6 +106,8 @@ export function createHealthPrompt(deps: HealthPromptDeps): HealthPrompt {
   let busy = false;
   /** Meditations that finished while a prompt was pending: written with it on a grant. */
   let queued: MindfulWindow[] = [];
+  const askedKey = deps.storageKeys?.asked ?? HEALTH_PROMPT_KEY;
+  const pendingKey = deps.storageKeys?.pendingSessions ?? HEALTH_PENDING_SESSIONS_KEY;
 
   const isActiveNow = (): boolean => {
     try {
@@ -103,14 +118,14 @@ export function createHealthPrompt(deps: HealthPromptDeps): HealthPrompt {
   };
 
   const readPending = async () =>
-    parsePending(await safely(() => deps.storage.getItem(HEALTH_PENDING_SESSIONS_KEY), null));
+    parsePending(await safely(() => deps.storage.getItem(pendingKey), null));
 
   const savePending = (windows: readonly MindfulWindow[]) =>
     safely(
       () =>
         windows.length === 0
-          ? deps.storage.removeItem(HEALTH_PENDING_SESSIONS_KEY)
-          : deps.storage.setItem(HEALTH_PENDING_SESSIONS_KEY, JSON.stringify(windows.slice(-MAX_PENDING))),
+          ? deps.storage.removeItem(pendingKey)
+          : deps.storage.setItem(pendingKey, JSON.stringify(windows.slice(-MAX_PENDING))),
       undefined,
     );
 
@@ -145,14 +160,14 @@ export function createHealthPrompt(deps: HealthPromptDeps): HealthPrompt {
     }, false);
     // Only a request that came back marks the install: one that never resumed (a sheet the OS
     // would not show) leaves it unmarked, so the next launch asks again.
-    if (settled) await safely(() => deps.storage.setItem(HEALTH_PROMPT_KEY, ASKED), undefined);
+    if (settled) await safely(() => deps.storage.setItem(askedKey, ASKED), undefined);
     if (granted && !deps.nativeKeepsPending) await writeGranted(fresh);
     return granted;
   };
 
   const alreadyAsked = async (): Promise<boolean> => {
     if (askedThisRun) return true;
-    return (await safely(() => deps.storage.getItem(HEALTH_PROMPT_KEY), null)) === ASKED;
+    return (await safely(() => deps.storage.getItem(askedKey), null)) === ASKED;
   };
 
   /** Asks now in the foreground, or on the next return to it. */
