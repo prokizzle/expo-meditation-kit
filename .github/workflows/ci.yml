@@ -21,6 +21,8 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      # Reads the tracked lockfiles only, so it runs before any install.
+      - run: npm run check:licenses
       - run: npm ci --legacy-peer-deps
       - run: npm ci --legacy-peer-deps
         working-directory: tools/biome
