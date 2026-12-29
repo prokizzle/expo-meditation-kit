@@ -48,7 +48,7 @@ export interface PlaybackStoreState {
 /** The storage key the store persists under unless the app names its own. */
 export const DEFAULT_PLAYBACK_STORE_KEY = 'meditation-playback';
 /** Version of the persisted slice; an older slot runs through migratePlaybackState. */
-export const PLAYBACK_STORE_VERSION = 5;
+export const PLAYBACK_STORE_VERSION = 6;
 
 export interface PlaybackStoreOptions {
   /** Storage key; defaults to DEFAULT_PLAYBACK_STORE_KEY. Give each app on a device its own. */
