@@ -54,9 +54,9 @@ Before you start a session, `shouldConfirmReplace(store.getState(), nextLessonId
 ```ts
 const STANDARD_MINUTES = [10, 15, 20, 30];
 const options = sessionLengthOptions(meditation.duration / 60, STANDARD_MINUTES, {
-  asRecorded: (m) => `As recorded · ${m} min`,
-  option: (m) => `${m} min`,
-  optionSpoken: (m) => `${m} minute session`, // optional; defaults to the visible label
+  asRecorded: (m) => `Recording, ${m}m`,
+  option: (m) => `${m}m`,
+  optionSpoken: (m) => `${m} minutes`, // optional; defaults to the visible label
 });
 ```
 
@@ -92,19 +92,26 @@ A catalog can name audio and covers as `storage://<bucket>/<object key>`. `creat
 const signer = createCatalogAudioSigner(signBatch);
 
 const resolveDeps = {
-  resolve: signer.signOne,
+  // Plain https audio passes through; only storage refs are signed.
+  resolve: (v: string) => (parseCatalogAudioRef(v) ? signer.signOne(v) : Promise.resolve(v)),
   forget: signer.forget,
   report: (err: unknown, chunk: Chunk) => reporter.captureException(err, { tags: { chunk: chunk.id } }),
   reportMissing: () => {},
 };
 const audio = chunks.map((c) => c.audioUrl);
+// Chunks resolve in parallel, so sign every ref first: one call per bucket, then each chunk reads
+// the cache. A failed batch is not fatal; resolveChunkSpecs signs any chunk it missed again.
+const resolveAll = async () => {
+  await signer.signAll(audio).catch(() => {});
+  return resolveChunkSpecs(chunks, resolveDeps);
+};
 await manager.loadSession({
   // ...
-  chunks: await resolveChunkSpecs(chunks, resolveDeps),
+  chunks: await resolveAll(),
   resign: canResignAudio(audio)
     ? () => {
         signer.forget(audio);
-        return resolveChunkSpecs(chunks, resolveDeps);
+        return resolveAll();
       }
     : undefined,
 });
