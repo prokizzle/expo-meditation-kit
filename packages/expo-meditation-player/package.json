@@ -1,6 +1,6 @@
 {
   "name": "@prokizzle/expo-meditation-player",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Native Expo module that docks a React Native mini-player bar and an expandable full player (LNPopupController on iOS, a bottom sheet on Android).",
   "main": "build/index.js",
   "types": "build/index.d.ts",

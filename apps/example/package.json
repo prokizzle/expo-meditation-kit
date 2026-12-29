@@ -12,8 +12,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@prokizzle/expo-meditation-audio": "^0.2.0",
-    "@prokizzle/expo-meditation-player": "^0.1.1",
+    "@prokizzle/expo-meditation-audio": "^0.2.1",
+    "@prokizzle/expo-meditation-player": "^0.1.2",
     "@prokizzle/meditation-catalog": "^0.2.0",
     "@prokizzle/meditation-health": "^0.2.0",
     "@prokizzle/meditation-playback": "^0.2.0",

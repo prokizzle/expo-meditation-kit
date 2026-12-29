@@ -1,5 +1,11 @@
 # @prokizzle/expo-meditation-audio
 
+## 0.2.1
+
+### Patch Changes
+
+- fb984f2: Remove internal ticket references from native source comments.
+
 ## 0.2.0
 
 ### Minor Changes

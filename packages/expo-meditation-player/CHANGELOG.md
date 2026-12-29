@@ -1,5 +1,11 @@
 # @prokizzle/expo-meditation-player
 
+## 0.1.2
+
+### Patch Changes
+
+- fb984f2: Remove internal ticket references from native source comments.
+
 ## 0.1.1
 
 ### Patch Changes
