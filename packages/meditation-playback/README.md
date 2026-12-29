@@ -91,20 +91,20 @@ A catalog can name audio and covers as `storage://<bucket>/<object key>`. `creat
 ```ts
 const signer = createCatalogAudioSigner(signBatch);
 
-const specs = await resolveChunkSpecs(chunks, {
+const resolveDeps = {
   resolve: signer.signOne,
   forget: signer.forget,
-  report: (err, chunk) => reporter.captureException(err, { tags: { chunk: chunk.id } }),
+  report: (err: unknown, chunk: Chunk) => reporter.captureException(err, { tags: { chunk: chunk.id } }),
   reportMissing: () => {},
-});
+};
 const audio = chunks.map((c) => c.audioUrl);
 await manager.loadSession({
   // ...
-  chunks: specs,
+  chunks: await resolveChunkSpecs(chunks, resolveDeps),
   resign: canResignAudio(audio)
-    ? async () => {
+    ? () => {
         signer.forget(audio);
-        return resolveChunkSpecs(chunks, { resolve: signer.signOne, forget: signer.forget, report, reportMissing });
+        return resolveChunkSpecs(chunks, resolveDeps);
       }
     : undefined,
 });
