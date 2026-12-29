@@ -21,7 +21,7 @@ class WireFormatTest {
     assertEquals(0.0, WireFormat.computeSilenceMs(listOf(200_000.0, 200_000.0), 300_000.0), 0.0)
   }
 
-  // Trailing silence (SAT-153): mirrors the Swift single-chunk padding tests.
+  // Trailing silence: mirrors the Swift single-chunk padding tests.
   @Test fun trailingSilencePadsASingleChunkToTheTarget() {
     assertEquals(300_000.0, WireFormat.computeTrailingSilenceMs(listOf(600_000.0), 900_000.0), 0.0)
   }

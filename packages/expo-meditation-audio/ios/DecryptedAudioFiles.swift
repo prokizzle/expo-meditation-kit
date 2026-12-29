@@ -1,7 +1,7 @@
 //
 //  DecryptedAudioFiles.swift
 //
-//  Where decrypted chunks live while they play, and who deletes them (BOI-26).
+//  Where decrypted chunks live while they play, and who deletes them.
 //
 
 import Foundation

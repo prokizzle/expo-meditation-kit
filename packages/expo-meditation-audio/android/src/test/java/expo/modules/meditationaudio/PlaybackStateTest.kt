@@ -36,7 +36,7 @@ class PlaybackStateTest {
   }
 
   @Test fun aSuppressionOrStallIsNotAPause() {
-    // A transient focus loss or a rebuffer stops playback but keeps playWhenReady (SAT-145).
+    // A transient focus loss or a rebuffer stops playback but keeps playWhenReady.
     assertFalse(PlaybackState.Playing.reportsPause(playWhenReady = true, ended = false))
   }
 

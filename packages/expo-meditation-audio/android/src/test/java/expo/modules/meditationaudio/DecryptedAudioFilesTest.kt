@@ -10,7 +10,7 @@ import org.junit.Test
 import java.io.File
 import java.nio.file.Files
 
-/** BOI-26: a decrypted chunk lives on disk only while the engine plays it. */
+/** A decrypted chunk lives on disk only while the engine plays it. */
 class DecryptedAudioFilesTest {
   private lateinit var root: File
 

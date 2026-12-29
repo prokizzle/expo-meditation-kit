@@ -7,7 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The bed pauses with the meditation on a system interruption, as on iOS (SAT-145). */
+/** The bed pauses with the meditation on a system interruption, as on iOS. */
 class AmbientInterruptionsTest {
   @Test fun aFocusLossPausesTheBedAndItsEndResumesIt() {
     val bed = AmbientInterruptions()

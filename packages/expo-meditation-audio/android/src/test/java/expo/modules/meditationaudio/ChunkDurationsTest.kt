@@ -64,7 +64,7 @@ class ChunkDurationsTest {
     assertEquals(180_000.0, tl.totalMs, 1e-9)
   }
 
-  // SAT-153: a padded single-chunk session is chunk, trailing silence.
+  // A padded single-chunk session is chunk, trailing silence.
   @Test fun fromPeriodsSkipsTheTrailingSilencePeriod() {
     assertEquals(
       listOf(60_412.0),

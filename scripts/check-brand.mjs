@@ -1,18 +1,21 @@
 #!/usr/bin/env node
-// Brand gate: fails when a name from the extraction's Global Constraints shows up in the tree.
+// Brand gate: fails when a banned name shows up in the tree.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-/** The previous app's teacher name, stored reversed so the published gate does not spell it out. */
-export const OLD_TEACHER = 'sknahs'.split('').reverse().join('');
+/**
+ * Banned names are not kept in this public tree. The gate reads them, when present, from
+ * `BRAND_BANNED_NAMES` (comma- or newline-separated; CI sets it from a repository secret) and from
+ * a gitignored `.brand-banned` file at the root (one name per line, `#` starts a comment).
+ * Without either, only the generic patterns below run.
+ */
+export const BANNED_NAMES_ENV = 'BRAND_BANNED_NAMES';
+export const BANNED_NAMES_FILE = '.brand-banned';
 
-/** Each term: a label for the report and a pattern. IFS terms match whole words only. */
+/** Generic patterns with no private meaning, kept in plain text. IFS terms match whole words only. */
 export const FORBIDDEN_TERMS = [
-  { label: 'feelingmindful', pattern: /feelingmindful/i },
-  { label: 'becomingone', pattern: /becomingone/i },
-  { label: 'old teacher name', pattern: new RegExp(OLD_TEACHER, 'i') },
   { label: 'bo- storage key', pattern: /(?<![A-Za-z0-9])bo-[a-z0-9]/ },
   { label: 'IFS: Internal Family Systems', pattern: /\bInternal Family Systems\b/i },
   { label: 'IFS', pattern: /\bIFS\b/ },
@@ -22,12 +25,36 @@ export const FORBIDDEN_TERMS = [
   { label: 'IFS: Self-energy', pattern: /\bSelf-energy\b/i },
 ];
 
+/** Lowercase `text` with every non-alphanumeric removed, so `Two Words`, `TwoWords` and `two.words` all read `twowords`. */
+export function compact(text) {
+  return text.toLowerCase().replace(/[^a-z0-9]+/g, '');
+}
+
+function splitNames(raw) {
+  return raw
+    .split(/[,\n]/)
+    .map((line) => line.replace(/#.*$/, '').trim())
+    .filter(Boolean);
+}
+
+/** The banned names from the env var and the local file, compacted and de-duplicated. */
+export function loadBannedNames(root, env = process.env) {
+  const names = splitNames(env[BANNED_NAMES_ENV] ?? '');
+  const file = join(root, BANNED_NAMES_FILE);
+  if (existsSync(file)) names.push(...splitNames(readFileSync(file, 'utf8')));
+  return [...new Set(names.map(compact).filter(Boolean))];
+}
+
+/** Indexes of the banned names found anywhere in `text`, ignoring case, spacing and punctuation. */
+function nameHits(text, names) {
+  const flat = compact(text);
+  return names.flatMap((name, i) => (flat.includes(name) ? [i] : []));
+}
+
 /** Folders that are not source: dependencies, build output, generated project files, tooling state. */
 const SKIPPED_DIRS = new Set(['.git', 'node_modules', 'dist', 'build', 'Derived', 'Pods', '.superpowers', '.opencode', '.gradle', '.expo']);
-/** The gate and its test must spell the banned names out. */
-const SELF_FILES = new Set(['scripts/check-brand.mjs', 'scripts/check-brand.test.mjs']);
-/** The plan and spec record the history decisions and name the old app, so they are not scanned. */
-const HISTORY_DIR = 'docs/superpowers/';
+/** The gate and its test spell out the plain-text patterns; the local list spells out the names. */
+const SELF_FILES = new Set(['scripts/check-brand.mjs', 'scripts/check-brand.test.mjs', BANNED_NAMES_FILE]);
 
 function walk(root, dir = root) {
   const out = [];
@@ -54,20 +81,27 @@ function listFiles(root) {
     .filter((f) => existsSync(join(root, f)) && !f.split('/').some((part) => SKIPPED_DIRS.has(part)));
 }
 
-/** Every forbidden name in `root`, as `{ file, line, term, text }`. */
-export function checkBrand(root) {
+/**
+ * Every forbidden name in `root`, as `{ file, line, term, text }`.
+ * `options.names` replaces the list from `loadBannedNames` (tests use it). Hits on a banned name
+ * are labelled `banned name #N`, so the report does not repeat the name.
+ */
+export function checkBrand(root, { names = loadBannedNames(root) } = {}) {
+  const banned = names.map(compact).filter(Boolean);
   const hits = [];
   for (const file of listFiles(root)) {
-    if (SELF_FILES.has(file) || file.startsWith(HISTORY_DIR)) continue;
+    if (SELF_FILES.has(file)) continue;
     const buf = readFileSync(join(root, file));
     if (buf.includes(0)) continue;
     buf
       .toString('utf8')
       .split('\n')
       .forEach((text, index) => {
-        for (const { label, pattern } of FORBIDDEN_TERMS) {
-          if (pattern.test(text)) hits.push({ file, line: index + 1, term: label, text: text.trim().slice(0, 160) });
-        }
+        const terms = [
+          ...nameHits(text, banned).map((i) => `banned name #${i + 1}`),
+          ...FORBIDDEN_TERMS.filter(({ pattern }) => pattern.test(text)).map(({ label }) => label),
+        ];
+        for (const term of terms) hits.push({ file, line: index + 1, term, text: text.trim().slice(0, 160) });
       });
   }
   return hits;
@@ -75,7 +109,11 @@ export function checkBrand(root) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const root = process.argv[2] ?? process.cwd();
-  const hits = checkBrand(root);
+  const names = loadBannedNames(root);
+  if (names.length === 0) {
+    console.warn(`check:brand: no banned-name list (set ${BANNED_NAMES_ENV} or add ${BANNED_NAMES_FILE}); generic patterns only.`);
+  }
+  const hits = checkBrand(root, { names });
   for (const h of hits) console.error(`${h.file}:${h.line}: ${h.term}: ${h.text}`);
   if (hits.length > 0) {
     console.error(`\ncheck:brand failed: ${hits.length} forbidden name(s).`);

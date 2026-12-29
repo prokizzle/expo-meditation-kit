@@ -47,7 +47,7 @@ actor EncryptedAudioCache {
     /// Downloads in flight, by cache key.
     private let downloads = SharedInFlightWork()
 
-    /// Set once this process has swept the decrypted-files directory (BOI-26).
+    /// Set once this process has swept the decrypted-files directory.
     private var sweptDecryptedFiles = false
 
     /// The directory decrypted chunks are written to. The first call in a process deletes what an
@@ -323,7 +323,7 @@ actor EncryptedAudioCache {
         let decryptedData = try decrypt(encryptedData)
 
         // Write to a random name (harder to find) in the decrypted-files directory, emptied once
-        // per process of whatever a crashed or killed run left there (BOI-26).
+        // per process of whatever a crashed or killed run left there.
         let tempURL = DecryptedAudioFiles.makeURL(in: decryptedDirectory())
 
         // Use completeUntilFirstUserAuthentication so file stays accessible

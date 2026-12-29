@@ -3,7 +3,7 @@
 //  MeditationSDK
 //
 //  Cache identity for remote audio, shared by the encrypted chunk cache and the
-//  ambient cache. Mirrors Android `AudioCacheKey.kt` (SAT-128).
+//  ambient cache. Mirrors Android `AudioCacheKey.kt`.
 //
 
 import CryptoKit

@@ -6,7 +6,7 @@ import java.security.MessageDigest
 
 /**
  * Cache identity for remote audio, shared by [EncryptedAudioCache] and [AmbientPlayer].
- * Mirrors iOS `AudioCacheKey.swift` (SAT-128). Pure JVM (no android.net.Uri) so it runs
+ * Mirrors iOS `AudioCacheKey.swift`. Pure JVM (no android.net.Uri) so it runs
  * under the JUnit tests in `android/src/test/`.
  */
 object AudioCacheKey {

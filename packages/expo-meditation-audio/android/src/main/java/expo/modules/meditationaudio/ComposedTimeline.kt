@@ -3,7 +3,7 @@ package expo.modules.meditationaudio
 /**
  * Pure timeline math for a composed session: N audio chunks separated by a
  * uniform silence gap, then [trailingSilenceMs] after the last chunk (a single-chunk
- * session padded to its chosen length, which has no gap to pad; SAT-153). All times in
+ * session padded to its chosen length, which has no gap to pad). All times in
  * milliseconds. Mirrors the pure parts of the Swift `ComposedStrategy` (duration +
  * `findChunkForTime`) so it is unit testable without ExoPlayer.
  */

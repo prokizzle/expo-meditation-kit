@@ -20,7 +20,7 @@ class CacheException(message: String) : Exception(message)
  * the key is a per-device random key (AndroidKeyStore here, Keychain there) — so
  * this is local at-rest protection, NOT a shared server key, and Android is free
  * to use its own scheme. Cache key = [AudioCacheKey.key], matching the iOS layout:
- * a re-signed Supabase URL maps to the entry its earlier signing wrote (SAT-128).
+ * a re-signed Supabase URL maps to the entry its earlier signing wrote.
  *
  * On-disk format per `.enc` file: 12-byte GCM IV ‖ ciphertext ‖ 16-byte tag.
  */
@@ -29,7 +29,7 @@ class EncryptedAudioCache(context: Context) {
   private val cacheDir: File = File(appContext.cacheDir, "EncryptedAudio").apply { mkdirs() }
 
   /**
-   * Decrypted chunks, kept apart from the encrypted entries (BOI-26). One cache is made per module
+   * Decrypted chunks, kept apart from the encrypted entries. One cache is made per module
    * instance, before its engine prepares anything, so the sweep here can only remove what an
    * earlier process (or a module the host has already destroyed) left behind.
    */
