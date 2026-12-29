@@ -66,6 +66,12 @@ export {
   sessionTargetMs,
 } from './sessionLength';
 export {
+  type SessionLengthLabels,
+  type SessionLengthOption,
+  sessionLengthOptions,
+  stepSessionDefault,
+} from './sessionLengthOptions';
+export {
   clampProgress,
   formatClock,
   migrateLastProgressByLesson,
