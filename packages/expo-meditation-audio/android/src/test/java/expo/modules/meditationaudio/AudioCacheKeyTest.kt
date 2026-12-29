@@ -5,7 +5,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Mirrors the Swift AudioCacheKeyTests for cross-platform parity (SAT-128). */
+/** Mirrors the Swift AudioCacheKeyTests for cross-platform parity. */
 class AudioCacheKeyTest {
   private val signedA = "https://abc.supabase.co/storage/v1/object/sign/example-content/m1/0.mp3?token=aaa"
   private val signedB = "https://abc.supabase.co/storage/v1/object/sign/example-content/m1/0.mp3?token=bbb"

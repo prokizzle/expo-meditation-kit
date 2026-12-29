@@ -20,7 +20,7 @@ class CacheException(message: String) : Exception(message)
  * the key is a per-device random key (AndroidKeyStore here, Keychain there) — so
  * this is local at-rest protection, NOT a shared server key, and Android is free
  * to use its own scheme. Cache key = [AudioCacheKey.key], matching the iOS layout:
- * a re-signed Supabase URL maps to the entry its earlier signing wrote (SAT-128).
+ * a re-signed Supabase URL maps to the entry its earlier signing wrote.
  *
  * On-disk format per `.enc` file: 12-byte GCM IV ‖ ciphertext ‖ 16-byte tag.
  */

@@ -8,7 +8,7 @@ android {
 }
 
 dependencies {
-  // ReactSurface and ReactApplication: expo-modules-core stopped exporting react-android in SDK 58 (SAT-154).
+  // ReactSurface and ReactApplication: expo-modules-core stopped exporting react-android in SDK 58.
   implementation 'com.facebook.react:react-android'
   // Material provides BottomSheetBehavior for the expanded player sheet.
   implementation 'com.google.android.material:material:1.12.0'

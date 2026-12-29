@@ -40,7 +40,7 @@ interface EngineListener {
   fun onProgress(fraction: Double)
   fun onFinished(sessionStart: Instant?, writeHealthKit: Boolean, sessionId: String?)
 
-  /** The player was interrupted by the system, or that ended (SAT-145): the ambient bed follows. */
+  /** The player was interrupted by the system, or that ended: the ambient bed follows. */
   fun onInterruption(event: AudioInterruption) {}
 }
 
@@ -227,7 +227,7 @@ class MeditationPlaybackEngine(
         val durations = ChunkDurations.resolve(chunks.map { it.durationMs }, measured)
         val silenceMs = WireFormat.computeSilenceMs(durations, targetDurationMs)
         // A single chunk has no gap to pad: a chosen session length becomes silence after it,
-        // as on iOS (SAT-153).
+        // as on iOS.
         val trailingMs = WireFormat.computeTrailingSilenceMs(durations, targetDurationMs)
         val tl = ComposedTimeline(durations, silenceMs, trailingMs)
 
@@ -479,7 +479,7 @@ class MeditationPlaybackEngine(
     }
 
     // ExoPlayer pauses itself on a lost focus or unplugged headphones. The ambient bed takes no focus,
-    // so it hears of these only here (SAT-145). A user's own pause or play is not an interruption.
+    // so it hears of these only here. A user's own pause or play is not an interruption.
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
       // A pause during a suppression fires no isPlaying change: playback had already stopped.
       // Report it here, or the state stays Playing and the next play emits nothing, so a bed

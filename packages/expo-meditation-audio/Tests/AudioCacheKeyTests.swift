@@ -1,7 +1,7 @@
 @testable import MeditationAudioKit
 import XCTest
 
-/// Mirrors the Kotlin AudioCacheKeyTest for cross-platform parity (SAT-128).
+/// Mirrors the Kotlin AudioCacheKeyTest for cross-platform parity.
 final class AudioCacheKeyTests: XCTestCase {
     private let signedA = URL(string: "https://abc.supabase.co/storage/v1/object/sign/example-content/m1/0.mp3?token=aaa")!
     private let signedB = URL(string: "https://abc.supabase.co/storage/v1/object/sign/example-content/m1/0.mp3?token=bbb")!

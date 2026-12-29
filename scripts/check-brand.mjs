@@ -1,18 +1,23 @@
 #!/usr/bin/env node
-// Brand gate: fails when a name from the extraction's Global Constraints shows up in the tree.
+// Brand gate: fails when a banned name shows up in the tree.
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-/** The previous app's teacher name, stored reversed so the published gate does not spell it out. */
-export const OLD_TEACHER = 'sknahs'.split('').reverse().join('');
+/**
+ * Banned names, stored only as sha256 hex digests of the lowercase name, so the published gate
+ * does not spell them out. To add one: `printf %s name | shasum -a 256`.
+ */
+export const BANNED_HASHES = [
+  { label: 'banned name #1', hash: '127b42b9b4efccc0ee029b2652b50533fc5775e5b4b1edf6feaf674ee1a0611f' },
+  { label: 'banned name #2', hash: '18b5afbdd905c5b931e6fd307ab7e6ee9e5661395da54f618dd6aac8d90a727b' },
+  { label: 'banned name #3', hash: '70fb04239071a4d0d09579d3ec1aa6388b69aa0e566d7616b5ba2d95e38b1461' },
+];
 
-/** Each term: a label for the report and a pattern. IFS terms match whole words only. */
+/** Generic patterns with no private meaning, kept in plain text. IFS terms match whole words only. */
 export const FORBIDDEN_TERMS = [
-  { label: 'feelingmindful', pattern: /feelingmindful/i },
-  { label: 'becomingone', pattern: /becomingone/i },
-  { label: 'old teacher name', pattern: new RegExp(OLD_TEACHER, 'i') },
   { label: 'bo- storage key', pattern: /(?<![A-Za-z0-9])bo-[a-z0-9]/ },
   { label: 'IFS: Internal Family Systems', pattern: /\bInternal Family Systems\b/i },
   { label: 'IFS', pattern: /\bIFS\b/ },
@@ -22,12 +27,41 @@ export const FORBIDDEN_TERMS = [
   { label: 'IFS: Self-energy', pattern: /\bSelf-energy\b/i },
 ];
 
+/** How many adjacent words are joined, so `Two Words`, `TwoWords` and `two.words` all match `twowords`. */
+const MAX_JOINED_WORDS = 3;
+
+export function sha256(text) {
+  return createHash('sha256').update(text).digest('hex');
+}
+
+/** Lowercase words of `text` (split on non-alphanumerics and camelCase), plus joins of adjacent words. */
+export function candidateTokens(text) {
+  const words = text
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+    .split(/[^A-Za-z0-9]+/)
+    .filter(Boolean)
+    .map((w) => w.toLowerCase());
+  const tokens = new Set();
+  for (let i = 0; i < words.length; i++) {
+    let joined = '';
+    for (let j = i; j < Math.min(words.length, i + MAX_JOINED_WORDS); j++) {
+      joined += words[j];
+      tokens.add(joined);
+    }
+  }
+  return tokens;
+}
+
+function hashedHits(text, hashes) {
+  const digests = new Set([...candidateTokens(text)].map(sha256));
+  return hashes.filter(({ hash }) => digests.has(hash)).map(({ label }) => label);
+}
+
 /** Folders that are not source: dependencies, build output, generated project files, tooling state. */
 const SKIPPED_DIRS = new Set(['.git', 'node_modules', 'dist', 'build', 'Derived', 'Pods', '.superpowers', '.opencode', '.gradle', '.expo']);
-/** The gate and its test must spell the banned names out. */
+/** The gate and its test spell out the plain-text patterns. */
 const SELF_FILES = new Set(['scripts/check-brand.mjs', 'scripts/check-brand.test.mjs']);
-/** The plan and spec record the history decisions and name the old app, so they are not scanned. */
-const HISTORY_DIR = 'docs/superpowers/';
 
 function walk(root, dir = root) {
   const out = [];
@@ -54,20 +88,25 @@ function listFiles(root) {
     .filter((f) => existsSync(join(root, f)) && !f.split('/').some((part) => SKIPPED_DIRS.has(part)));
 }
 
-/** Every forbidden name in `root`, as `{ file, line, term, text }`. */
-export function checkBrand(root) {
+/**
+ * Every forbidden name in `root`, as `{ file, line, term, text }`.
+ * `options.hashes` replaces the banned-name digests (tests use it).
+ */
+export function checkBrand(root, { hashes = BANNED_HASHES } = {}) {
   const hits = [];
   for (const file of listFiles(root)) {
-    if (SELF_FILES.has(file) || file.startsWith(HISTORY_DIR)) continue;
+    if (SELF_FILES.has(file)) continue;
     const buf = readFileSync(join(root, file));
     if (buf.includes(0)) continue;
     buf
       .toString('utf8')
       .split('\n')
       .forEach((text, index) => {
-        for (const { label, pattern } of FORBIDDEN_TERMS) {
-          if (pattern.test(text)) hits.push({ file, line: index + 1, term: label, text: text.trim().slice(0, 160) });
-        }
+        const terms = [
+          ...hashedHits(text, hashes),
+          ...FORBIDDEN_TERMS.filter(({ pattern }) => pattern.test(text)).map(({ label }) => label),
+        ];
+        for (const term of terms) hits.push({ file, line: index + 1, term, text: text.trim().slice(0, 160) });
       });
   }
   return hits;

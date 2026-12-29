@@ -27,7 +27,7 @@ import kotlinx.coroutines.withContext
  * `AmbientPlayer`: infinite loop, default volume 0.25, 1.0 s fade-out on stop,
  * `file://` passthrough, plain (unencrypted) file cache for remote URLs. It does
  * NOT take audio focus — it layers beneath the focus-owning main engine, and follows that engine's
- * interruptions instead (`handle`, SAT-145): it pauses on a lost focus or an unplugged output.
+ * interruptions instead (`handle`): it pauses on a lost focus or an unplugged output.
  *
  * All ExoPlayer access is confined to the main thread (ExoPlayer's app thread).
  */
@@ -36,7 +36,7 @@ class AmbientPlayer(context: Context) {
   private val main = Handler(Looper.getMainLooper())
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
   private var player: ExoPlayer? = null
-  /** System pauses of the bed, tracked as iOS does (SAT-145). Main thread only. */
+  /** System pauses of the bed, tracked as iOS does. Main thread only. */
   private val interruptions = AmbientInterruptions()
   // Settles the current play() once its player reports READY or an error. Main thread only.
   private var pendingStart: ((Throwable?) -> Unit)? = null
@@ -151,7 +151,7 @@ class AmbientPlayer(context: Context) {
   fun pause() = main.post { player?.pause() }.let {}
   fun resume() = main.post { player?.play() }.let {}
 
-  /** Follows the meditation's interruptions (SAT-145), as iOS `AmbientPlayer.handle` does. */
+  /** Follows the meditation's interruptions, as iOS `AmbientPlayer.handle` does. */
   fun handle(event: AudioInterruption) = main.post { apply(interruptions.handle(event)) }.let {}
 
   /** Resumes a bed the system paused. Called when the meditation starts playing again. */
